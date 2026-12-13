@@ -68,8 +68,7 @@ struct ChannelDetails {
 async fn join_chat_room(current_channel: Option<String>) -> anyhow::Result<StreamSpec> {
     let client = reqwest::Client::new();
     
-    // If we have a current_channel, send it in the header so the backend
-    // can re-attach us to the existing channel instead of creating a new one.
+    // Forward an active consumer address using your application’s handshake header.
     let mut req = client.post("http://my-backend-api/chat/join");
     if let Some(channel) = current_channel {
         req = req.header("use-channel", channel);
@@ -117,7 +116,7 @@ println!("Job finished: {:?}", response);
 ```
 
 <Callout title="After a read stops">
-The client issues another read when a poll ends normally. The 0.10 client does not expose the HTTP status of a failed read, so it can keep polling an expired channel without backoff. Use an application-level recovery signal, such as a timeout while awaiting an expected result, to request a fresh channel. Use the [HTTP API](#api-endpoints) directly if you need to handle `404` explicitly.
+The client issues another read when a poll ends normally. The 0.10 client does not expose the HTTP status of a failed read, so it can keep polling an expired channel without backoff. After a transport error stops the reader, the SDK clears its stored address. Use your application session to track any channel you intend to reuse. If a response never arrives, use an application-level timeout to trigger a fresh handshake. Use the [HTTP API](#api-endpoints) directly if you need to handle `404` explicitly.
 
 The client also parses each received chunk on its own. If a JSON line is split across chunks, it can be discarded. For integrations that need to handle arbitrary chunk boundaries, buffer incomplete lines when consuming the HTTP stream directly.
 </Callout>

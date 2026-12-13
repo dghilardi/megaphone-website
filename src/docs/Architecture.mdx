@@ -75,7 +75,7 @@ spec:
               port: 3000
 ```
 
-The example disables warmup for independent brokers. A TCP readiness probe checks that the port accepts connections, so it can pass during warmup. If you enable warmup, let your backend retry channel creation with backoff when it reaches a warming broker. You can also use the [Megaphone Kubernetes operator](https://github.com/dghilardi/megaphone-operator) and follow its deployment instructions.
+The example disables warmup for independent brokers. A TCP readiness probe checks that the port accepts connections, so it can pass during warmup. If you enable warmup, let your backend retry channel creation with backoff when it reaches a warming broker. For operator-managed deployments, see the [Megaphone Kubernetes operator](https://github.com/dghilardi/megaphone-operator). Check its manifests and broker image version before using them.
 
 ### Nginx routing example
 

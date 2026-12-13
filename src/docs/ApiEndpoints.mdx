@@ -61,7 +61,7 @@ In this example, a consumer address was sent to a broker with consumer writes di
 
 ### `POST /channelsExists`
 
-Checks for channels on the broker that receives the request. In a deployment with multiple independent brokers, send the request to the owning broker. Use consumer addresses:
+Checks for channels on the broker that receives the request. In a deployment with multiple independent brokers, send the request to the owning broker. Both consumer and producer addresses are accepted:
 
 ```json
 {"channels":["main.CONSUMER_ID.FORMAT"]}

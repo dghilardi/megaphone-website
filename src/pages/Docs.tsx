@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { MDXProvider } from "@mdx-js/react";
 import HighlightedCode from "../components/docs/HighlightedCode";
-import { Callout, Card, CardGrid, Endpoint } from "../components/docs/DocComponents";
+import { Callout } from "../components/docs/DocComponents";
 
 import Introduction from "../docs/Introduction.mdx";
 import Installation from "../docs/Installation.mdx";
@@ -52,9 +52,6 @@ const components = {
   ),
   code: HighlightedCode,
   Callout,
-  Card,
-  CardGrid,
-  Endpoint,
 };
 
 function Contents() {
