@@ -32,7 +32,7 @@ const docsSections = [
   },
   {
     title: "API Reference",
-    items: [{ id: "api-endpoints", title: "HTTP Endpoints", component: ApiEndpoints }],
+    items: [{ id: "api-endpoints", title: "HTTP API", component: ApiEndpoints }],
   },
   {
     title: "Client SDKs",
@@ -46,7 +46,7 @@ const docsSections = [
 const components = {
   h1: (props: ComponentProps<"h2">) => <h2 {...props} />,
   table: (props: ComponentProps<"table">) => (
-    <div className="docs-scroll" tabIndex={0} role="region" aria-label="Scrollable reference table">
+    <div className="docs-scroll" tabIndex={0} role="group" aria-label="Scrollable table">
       <table {...props} />
     </div>
   ),

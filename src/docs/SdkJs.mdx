@@ -26,7 +26,7 @@ const poller = new MegaphonePoller('http://localhost:3000', 100);
 
 #### 2. Define the Handshake Factory
 
-The factory calls your backend for the consumer address and an optional channel reuse identifier. The SDK calls that identifier `producer` and passes it back to the factory. For a read-only browser, return an application-defined identifier in that field and keep Megaphone’s actual producer address on the backend. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
+The SDK calls the factory when you create a subscription. When the factory returns a channel address, it must provide both the consumer address and a string in the `producer` field. The SDK passes that string back to the factory when you add a subscription while the reader is active. For a read-only browser, return an application-defined identifier in that field and keep Megaphone’s actual producer address on the backend. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
 
 ```typescript
 // Define your message type
@@ -39,7 +39,7 @@ interface ChatMessage {
 const chatRoomFactory = async (currentReuseId?: string) => {
     const headers: Record<string, string> = {};
     
-    // If we are reconnecting, tell the backend to reuse the channel
+    // When another subscription is active, ask the backend to reuse its channel.
     if (currentReuseId) {
         headers['use-channel'] = currentReuseId;
     }
@@ -82,37 +82,24 @@ const subscription = stream$.subscribe({
 // subscription.unsubscribe();
 ```
 
-### Use Cases
+### Recover from a failed read
 
-#### Real-time Notifications
-Perfect for showing toast notifications in a React/Vue app without establishing a heavy WebSocket connection for every user.
+The SDK opens a new poll after the current response ends normally. If the read fails, it reports an error to the subscriber. After a failed read, the poller clears the reuse identifier. Start a new subscription with backoff. If your backend can reuse the old channel, identify it through your application session.
 
-```typescript
-// React Example
-useEffect(() => {
-    const poller = new MegaphonePoller('...', 100);
-    let sub;
+<Callout title="NDJSON framing in 0.10.3">
+The SDK parses each decoded response chunk separately. A JSON line split across chunks can cause a parse error, including when traffic passes through a proxy. For integrations that need to handle arbitrary chunk boundaries, use the [HTTP read endpoint](#api-endpoints) with a parser that buffers incomplete lines.
+</Callout>
 
-    const setup = async () => {
-        const stream$ = await poller.newUnboundedStream(notificationFactory);
-        sub = stream$.subscribe(msg => toast(msg.body.content));
-    };
+### Wait for a single response
 
-    setup();
-
-    return () => sub?.unsubscribe();
-}, []);
-```
-
-#### Long-Running Tasks (Delayed Response)
-If you have an operation that takes 10+ seconds (generating a report, processing a video), use `newDelayedResponse`. It waits for a single message and then completes the stream.
+Use `newDelayedResponse` for one event, such as a job result. Use RxJS `firstValueFrom` to resolve when the event arrives and unsubscribe. The timeout keeps the application from waiting indefinitely.
 
 ```typescript
+import { firstValueFrom, timeout } from 'rxjs';
+
 const jobStream$ = await poller.newDelayedResponse<JobResult>(waitForJobFactory);
-
-jobStream$.subscribe(result => {
-    console.log("Job complete:", result.body);
-});
+const result = await firstValueFrom(jobStream$.pipe(timeout({ first: 60000 })));
+console.log('Job complete:', result.body);
 ```
 
 <Callout title="RxJS Dependency">

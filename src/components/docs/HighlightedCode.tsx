@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import ini from 'highlight.js/lib/languages/ini';
+import json from 'highlight.js/lib/languages/json';
 import nginx from 'highlight.js/lib/languages/nginx';
 import rust from 'highlight.js/lib/languages/rust';
 import typescript from 'highlight.js/lib/languages/typescript';
@@ -9,6 +10,7 @@ import yaml from 'highlight.js/lib/languages/yaml';
 
 hljs.registerLanguage('bash', bash);
 hljs.registerLanguage('toml', ini);
+hljs.registerLanguage('json', json);
 hljs.registerLanguage('nginx', nginx);
 hljs.registerLanguage('rust', rust);
 hljs.registerLanguage('typescript', typescript);
