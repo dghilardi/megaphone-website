@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { MDXProvider } from "@mdx-js/react";
+import HighlightedCode from "../components/docs/HighlightedCode";
 import { Callout, Card, CardGrid, Endpoint } from "../components/docs/DocComponents";
 
 import Introduction from "../docs/Introduction.mdx";
@@ -49,7 +50,7 @@ const components = {
       <table {...props} />
     </div>
   ),
-  pre: (props: ComponentProps<"pre">) => <pre {...props} />,
+  code: HighlightedCode,
   Callout,
   Card,
   CardGrid,

@@ -204,6 +204,13 @@ code, pre { font-family: var(--mono); }
 .docs-content article .docs-callout > div > :last-child { margin-bottom: 0; }
 .docs-content code { font-size: .875em; color: #b7d4ff; overflow-wrap: anywhere; }
 .docs-content pre { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .65rem; background: #101927; white-space: pre-wrap; overflow-wrap: anywhere; }
+.docs-content pre .hljs { color: #e2edff; }
+.docs-content .hljs :is(.hljs-comment, .hljs-quote) { color: #a7b6cb; }
+.docs-content .hljs :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta) { color: #c9b6ff; }
+.docs-content .hljs :is(.hljs-string, .hljs-regexp) { color: #a9ddb6; }
+.docs-content .hljs :is(.hljs-number, .hljs-literal) { color: #ffd39e; }
+.docs-content .hljs :is(.hljs-built_in, .hljs-type, .hljs-title, .hljs-attr, .hljs-attribute) { color: #9dc8ff; }
+.docs-content .hljs :is(.hljs-variable, .hljs-symbol, .hljs-template-variable) { color: #f5b5c9; }
 .docs-content .docs-scroll { overflow-x: auto; }
 .docs-content table { border-collapse: collapse; width: 100%; font-size: .9rem; text-align: left; }
 .docs-content :where(th, td) { padding: .55rem .7rem; border: 1px solid var(--line); }
