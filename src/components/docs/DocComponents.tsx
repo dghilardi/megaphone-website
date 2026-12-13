@@ -1,9 +1,9 @@
 import React from 'react';
 
 export const Callout: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div className="bg-blue-500/10 border border-blue-500/20 rounded-lg p-6 mb-8">
-    <h4 className="text-blue-400 font-semibold mb-2">{title}</h4>
-    <div className="text-gray-300 m-0">{children}</div>
+  <div className="docs-callout">
+    <p className="docs-callout-title">{title}</p>
+    <div>{children}</div>
   </div>
 );
 

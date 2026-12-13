@@ -116,6 +116,6 @@ let response: JobResult = client.delayed_response(wait_for_job_completion).await
 println!("Job finished: {:?}", response);
 ```
 
-<Callout type="info" title="Automatic Reconnection">
+<Callout title="Automatic Reconnection">
 The client issues another read when a poll ends normally. If the read loop stops after a connection error, your application can start a new subscription.
 </Callout>

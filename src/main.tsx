@@ -17,6 +17,7 @@ async function initialize() {
 
   button.hidden = false;
   button.addEventListener('click', async () => {
+    status.textContent = '';
     status.classList.remove('sr-only');
     status.classList.add('copy-status');
     try {
