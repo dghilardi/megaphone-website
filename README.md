@@ -3,7 +3,7 @@
 The official landing page for **Megaphone**, a real-time connectivity layer designed to simplify event-driven communication between microservices and frontend clients.
 
 [![Built with React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
-[![Built with Vite](https://img.shields.io/badge/Vite-6-purple.svg)](https://vitejs.dev/)
+[![Built with Vite](https://img.shields.io/badge/Vite-8-purple.svg)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC.svg)](https://tailwindcss.com/)
 
 ---
@@ -24,7 +24,7 @@ By acting as a buffer and streaming bridge, Megaphone ensures that your microser
 ## 🛠 Tech Stack
 
 - **Framework**: [React 19](https://react.dev/)
-- **Build Tool**: [Vite](https://vitejs.dev/) (using `rolldown-vite`)
+- **Build Tool**: [Vite](https://vitejs.dev/)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com/)
 - **Animations**: [Framer Motion](https://www.framer.com/motion/)
 - **Icons**: [Lucide React](https://lucide.dev/)
