@@ -1,66 +1,53 @@
 ## Architecture
 
-Megaphone is designed with a **shared-nothing, multi-instance architecture**. This allows it to scale horizontally without complex synchronization or shared databases.
+Start with one broker for local development or a single-instance deployment. It keeps channels in memory and requires no shared database. Each channel belongs to an agent, whose name prefixes both addresses. Your application handles authentication and channel assignment. The broker handles the buffering and HTTP delivery.
 
-Each Megaphone instance is independent and manages its own set of channels. The "glue" that holds the cluster together is a smart routing layer (usually Nginx or an Ingress Controller) and the concept of **Agents**.
+### Routing with independent brokers
 
-### Core Concepts
+Running several independent brokers spreads new channels across instances. Keep reads and writes for each existing channel on its owning instance:
 
-#### 1. The Agent Name
-Every Megaphone instance is assigned one or more **Agent Names** (e.g., `megaphone-0`, `us-east-shard`, `main`).
-When a channel is created, it is bound to a specific agent. The resulting Channel ID is prefixed with that agent's name.
+| Request | Where to send it |
+| --- | --- |
+| `POST /create` | Any ready broker that accepts new channels. |
+| `GET /read/{consumerAddress}` and `POST /write/{producerAddress}/{streamId}` | The broker identified by the address prefix. Preserve the whole address and path. |
+| `POST /write-batch` and `POST /channelsExists` | The owning broker. Split multi-broker requests by owner on your backend. |
+| `GET /metrics` | Scrape each broker individually over an internal endpoint. |
 
-**Example Channel ID:**
-```text
-megaphone-0.c4ca4238a0b923820dcc509a6f75849b
-└──┬──────┘ └──────────────┬───────────────┘
-   │                       │
-Agent Name             Unique ID
-```
+Outside Kubernetes, the same routing works with a fixed map from agent names to upstream hosts. The example below runs without replication or automatic failover.
 
-#### 2. Smart Routing
-Since the Channel ID contains the Agent Name, the entrypoint (Nginx) knows exactly which instance holds the channel just by looking at the URL.
+### Kubernetes example
 
-*   **Request:** `GET /read/megaphone-0.c4ca...`
-*   **Routing Logic:** Extract `megaphone-0` → Route to `http://megaphone-0.svc:3000`
-
-### Kubernetes Implementation
-
-Megaphone fits perfectly into a Kubernetes **StatefulSet** deployment. By using the Pod Name as the Agent Name, we get stable, predictable routing.
-
-#### The Setup
-1.  **StatefulSet**: Deploys Megaphone instances (`megaphone-0`, `megaphone-1`).
-2.  **Headless Service**: Creates DNS records for each pod (`megaphone-0.megaphone-headless`, etc.).
-3.  **Entrypoint (Nginx)**: Routes traffic based on the prefix in the URL.
-
-#### 1. Headless Service
-Allows individual pods to be addressed via DNS.
+This manifest runs two independent brokers. The StatefulSet uses the pod name as the agent name. A normal Service accepts channel creation, while a headless Service gives each broker a stable DNS name. The example assumes the `default` namespace and the `cluster.local` cluster domain.
 
 ```yaml
 apiVersion: v1
 kind: Service
 metadata:
-  name: megaphone-headless
+  name: megaphone
 spec:
-  clusterIP: None # Headless
   selector:
     app: megaphone
   ports:
     - port: 3000
-      name: http
-```
-
-#### 2. StatefulSet
-We use the **Downward API** to set the `MEGAPHONE_AGENT` environment variable to the Pod's name.
-
-```yaml
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: megaphone-headless
+spec:
+  clusterIP: None
+  selector:
+    app: megaphone
+  ports:
+    - port: 3000
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: megaphone
 spec:
-  serviceName: "megaphone-headless"
-  replicas: 3
+  serviceName: megaphone-headless
+  replicas: 2
   selector:
     matchLabels:
       app: megaphone
@@ -70,63 +57,65 @@ spec:
         app: megaphone
     spec:
       containers:
-      - name: megaphone
-        image: dghila/megaphone:latest
-        env:
-        - name: MEGAPHONE_AGENT
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name # Sets agent to "megaphone-0", "megaphone-1"...
-        ports:
-        - containerPort: 3000
+        - name: megaphone
+          image: dghila/megaphone:0.11.2
+          ports:
+            - containerPort: 3000
+          env:
+            - name: MEGAPHONE_AGENT
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MEGAPHONE_AGENT_WARMUP_SECS
+              value: "0"
+            - name: MEGAPHONE_ALLOW_CONSUMER_WRITE
+              value: "false"
+          readinessProbe:
+            tcpSocket:
+              port: 3000
 ```
 
-#### 3. Nginx Routing (ConfigMap)
-The Nginx configuration extracts the agent name from the URL and uses it to proxy the request to the correct pod DNS.
+The example disables warmup for independent brokers. A TCP readiness probe checks that the port accepts connections, so it can pass during warmup. If you enable warmup, let your backend retry channel creation with backoff when it reaches a warming broker. You can also use the [Megaphone Kubernetes operator](https://github.com/dghilardi/megaphone-operator) and follow its deployment instructions.
+
+### Nginx routing example
+
+The example uses a fixed allowlist of agent names. Update it when you add replicas. Replace `10.96.0.10` with your cluster DNS resolver address and adjust the DNS suffix if you use a different namespace or cluster domain. Run this proxy where it can reach those internal Services.
 
 ```nginx
+events {}
+
 http {
-    # Kubernetes internal DNS resolver
-    resolver kube-dns.kube-system.svc.cluster.local;
+    resolver 10.96.0.10 valid=10s;
+
+    map $uri $megaphone_target {
+        default "";
+        ~^/(read|write)/megaphone-0\. megaphone-0.megaphone-headless.default.svc.cluster.local:3000;
+        ~^/(read|write)/megaphone-1\. megaphone-1.megaphone-headless.default.svc.cluster.local:3000;
+    }
 
     server {
-        listen 80;
+        listen 8080;
 
-        # 1. Create Channel (Load Balanced)
-        # Randomly picks an instance to create the channel
-        location /create {
-            proxy_pass http://megaphone-headless:3000; 
+        location = /create {
+            proxy_pass http://megaphone.default.svc.cluster.local:3000;
         }
 
-        # 2. Read/Write (Direct Routing)
-        # Extracts "agent" from /read/agent.channel_id
-        location ~ ^/(read|write)/([^.]+)\.(.*)$ {
-            set $action $1;
-            set $agent $2;
-            set $rest $3;
-            
-            # Dynamic proxy to the specific pod
-            proxy_pass http://$agent.megaphone-headless:3000/$action/$agent.$rest;
+        location ~ ^/(read|write)/ {
+            if ($megaphone_target = "") { return 404; }
+            proxy_buffering off;
+            proxy_read_timeout 30s;
+            proxy_pass http://$megaphone_target$request_uri;
         }
     }
 }
 ```
 
-### Non-Kubernetes Environments
+Use this as a routing example behind your application gateway. It omits TLS and authentication and does not expose batch, existence, or metrics routes.
 
-If you are not using Kubernetes, the same principles apply, but you need to handle the service discovery manually.
+<h3 id="production-deployment">Before deploying to production</h3>
 
-1.  **Static Routing**: Configure your Nginx with a static map if your instances are fixed.
-    ```nginx
-    map $agent $upstream {
-        instance-a  10.0.0.1:3000;
-        instance-b  10.0.0.2:3000;
-    }
-    ```
-2.  **Consul/Etcd**: Use a service discovery tool to generate the Nginx configuration dynamically or use a smart proxy like Traefik or Envoy that can integrate with your registry.
-
-### High Availability & Maintenance
-
-Because instances are independent:
-*   **Failover**: If `megaphone-0` goes down, only channels on that specific instance are affected.
-*   **Maintenance**: You can "drain" an instance by stopping new channel creation on it (via configuration or load balancer weights) and waiting for existing channels to expire (TTL) before shutting it down.
+- **Access:** Terminate TLS at your gateway. Authenticate the channel handshake in your application and authorize who receives the consumer address. Allow browser traffic only to the read path it needs. Keep create, write and operational endpoints on trusted routes. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` for read-only clients and avoid logging full channel addresses at the proxy.
+- **Browser origins:** Prefer a same-origin route to the read endpoint. If the broker URL is cross-origin, configure the gateway to allow the exact frontend origins and handle any required preflight requests. [CORS reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
+- **Streaming:** Turn off response buffering and caching on the read path. Set idle timeouts on every hop above `MEGAPHONE_POLL_DURATION_MILLIS` so an idle poll can finish normally. Verify that an event reaches the browser before the poll closes. [Nginx proxy reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering)
+- **Restarts:** With independent brokers, stopping an instance loses its in-memory channels and buffered events. Drain new channel creation before maintenance where possible. Have clients recover through your handshake and reload application state when their old channel is gone. Pin the broker image to a tested tag or digest.
+- **Monitoring:** Scrape `/metrics` from each instance without exposing it to browsers. Watch `megaphone_messages_lost`, `megaphone_messages_unroutable` and write timeouts in your gateway or application logs. Investigate sustained increases alongside the channel creation and read rates.

@@ -1,19 +1,89 @@
-## HTTP Endpoints
+## HTTP API
 
-<Endpoint 
-  title="Create Channel" 
-  method="POST" 
-  path="/create" 
-/>
+Use `Content-Type: application/json` for JSON request bodies. The [Quick Start](#quickstart) shows a complete local create, publish and read sequence. The example addresses below are abbreviated. Substitute the full values returned by your broker.
 
-<Endpoint 
-  title="Write Message" 
-  method="POST" 
-  path="/write/{producer-address}/{stream-id}" 
-/>
+### `POST /create`
 
-<Endpoint 
-  title="Read Stream" 
-  method="GET" 
-  path="/read/{consumer-address}" 
-/>
+Creates a channel. An empty request is valid. You can optionally send `{"protocols":["HTTP_STREAM_NDJSON_V1"]}` to declare the protocol supported by your client. The response is `200 OK` with the addresses and available protocols:
+
+```json
+{
+  "consumerAddress": "main.CONSUMER_ID.FORMAT",
+  "producerAddress": "main.PRODUCER_TOKEN",
+  "protocols": ["HTTP_STREAM_NDJSON_V1"]
+}
+```
+
+The response also contains the legacy `channelId` and `agentName` fields. Use the two address fields for new integrations.
+
+### `POST /write/{producerAddress}/{streamId}`
+
+Queues one event for a channel. The stream ID is an application-defined label, for example `demo` or `job-progress`. Put your payload directly in the request body:
+
+```json
+{"status":"ready"}
+```
+
+On success, the broker returns `201 Created` and `{"status":"OK"}`. This confirms the broker accepted the write. It does not confirm that the client received or processed the event.
+
+### `GET /read/{consumerAddress}`
+
+Returns `200 OK` with `Content-Type: application/x-ndjson`. Each line contains a complete event:
+
+```json
+{"sid":"demo","eid":"EVENT_ID","ts":"2026-01-01T10:00:00Z","body":{"status":"ready"}}
+```
+
+`sid` is the stream ID, `eid` is the broker-generated event ID, `ts` is an RFC 3339 timestamp, and `body` is the payload. Buffer incomplete lines when reading the response. HTTP chunks can contain part of a line or several lines.
+
+A normal poll closes after the configured duration, 20 seconds by default, even if it delivered no events. Open the next poll on the same address once the previous one is closed. Use a short delay with backoff after network errors. See [Channels](#channels) for when to request a new address.
+
+<h3 id="write-batch"><code>POST /write-batch</code></h3>
+
+Queues each message for every listed channel. Use the producer addresses and route the batch to the broker holding those channels. In a deployment without replication, group addresses by their owning broker.
+
+```json
+{
+  "channels": ["main.PRODUCER_TOKEN"],
+  "messages": [
+    {"streamId":"demo","body":{"status":"ready"}}
+  ]
+}
+```
+
+The broker returns `201 Created` with a `failures` array. Read that array even when the HTTP status indicates success. Each failure identifies the address, the zero-based message `index`, and the broker error `reason`.
+
+```json
+{"failures":[{"channel":"main.CONSUMER_ID.FORMAT","index":0,"reason":"FORBIDDEN"}]}
+```
+
+In this example, a consumer address was sent to a broker with consumer writes disabled. An empty array means all writes were accepted. If a write to a channel times out, later messages for that channel are reported as `SKIPPED`. If you retry a batch, select only the failed address and message-index pairs and preserve message order for each channel. Retrying the whole batch can duplicate writes that already succeeded.
+
+### `POST /channelsExists`
+
+Checks for channels on the broker that receives the request. In a deployment with multiple independent brokers, send the request to the owning broker. Use consumer addresses:
+
+```json
+{"channels":["main.CONSUMER_ID.FORMAT"]}
+```
+
+The broker returns `200 OK` and a boolean for each supplied address:
+
+```json
+{"channels":{"main.CONSUMER_ID.FORMAT":true}}
+```
+
+The result does not reserve the channel or extend its lifetime.
+
+### Errors
+
+Broker errors include a JSON `code` and `message`. Request parsing errors may have a different format, so check the HTTP status first.
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `400 BAD_REQUEST` | Malformed address, unsupported protocol, or a producer address that the broker can no longer decode after a standalone restart. | Check the request and its destination. If the broker restarted, renew the channel through your backend. |
+| `403 FORBIDDEN` | A write used a consumer address while consumer writes are disabled. | Send the write from your backend using the producer address. |
+| `404 NOT_FOUND` | The channel is absent, expired, or hosted by another broker. | Check routing before obtaining a new channel through the backend. |
+| `409 BUSY` | The channel already has a read in progress. | Let that read finish or cancel it before starting another. |
+| `500 INTERNAL_SERVER_ERROR` | The broker encountered an internal error. Examples include channel creation during agent warmup or a write routed to a broker that does not know the address’s agent. | Check routing and broker logs. If a valid create request hits a warming broker, retry with backoff. |
+| `503 TIMEOUT` | The standalone queue did not free space before a write timed out. | A broker response with code `TIMEOUT` means this event was not queued. Retry with backoff. Check whether the reader is still polling if writes repeatedly time out. |
