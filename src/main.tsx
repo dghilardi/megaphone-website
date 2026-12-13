@@ -10,6 +10,16 @@ async function initialize() {
     document.getElementById(anchor)?.scrollIntoView();
   }
 
+  const diagram = document.querySelector('[data-delivery-diagram]');
+  if (diagram && 'IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio < 0.7) return;
+      diagram.classList.add('flow-playing');
+      observer.disconnect();
+    }, { threshold: 0.7 });
+    observer.observe(diagram);
+  }
+
   const button = document.querySelector<HTMLButtonElement>('[data-copy-command]');
   const command = document.getElementById('docker-command');
   const status = document.getElementById('copy-status');

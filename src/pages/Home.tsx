@@ -19,7 +19,7 @@ const tools = [
 
 function DeliveryDiagram() {
   return (
-    <figure className="delivery-diagram" aria-labelledby="delivery-caption">
+    <figure className="delivery-diagram" aria-labelledby="delivery-caption" data-delivery-diagram>
       <figcaption className="diagram-caption" id="delivery-caption">
         <span><Workflow size={16} aria-hidden="true" /> Event delivery</span>
         <span className="diagram-transport">HTTP</span>
@@ -29,10 +29,12 @@ function DeliveryDiagram() {
           <span className="flow-icon"><Server size={22} aria-hidden="true" /></span>
           <div><strong>Backend service</strong><span>Publishes an event</span></div>
           <code>POST /write/…</code>
+          <span className="flow-packet" aria-hidden="true" />
         </li>
         <li className="flow-node flow-broker">
           <span className="flow-icon"><Megaphone size={22} aria-hidden="true" /></span>
           <div><strong>Megaphone</strong><span>Buffers and delivers events</span></div>
+          <span className="flow-packet" aria-hidden="true" />
         </li>
         <li className="flow-node">
           <span className="flow-icon"><Monitor size={22} aria-hidden="true" /></span>
