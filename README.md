@@ -12,11 +12,11 @@ The official landing page for **Megaphone**, a real-time connectivity layer desi
 
 Megaphone abstracts the complexity of long-polling and streaming. It allows developers to build resilient, event-driven architectures without having to manage persistent connections within their business logic.
 
-By acting as a buffer and streaming bridge, Megaphone ensures that your microservices can push updates and your clients can receive them reliably, even across network blips.
+Megaphone streams events from backend services to frontend clients over HTTP. Its in-memory channels buffer recent events and expire after inactivity.
 
 ## ✨ Key Features
 
-- **Smart Buffering**: Automatic message buffering for temporarily disconnected clients. Never miss an event.
+- **Smart Buffering**: Short-lived, in-memory buffering for recent events.
 - **Protocol Agnostic**: Standard HTTP streaming support, designed for extensibility.
 - **Kubernetes Native**: Easy deployment with a dedicated Operator and standard K8s CRDs.
 - **Developer First**: Ready-to-use clients for Rust and TypeScript with clean, typed APIs.
@@ -26,9 +26,7 @@ By acting as a buffer and streaming bridge, Megaphone ensures that your microser
 - **Framework**: [React 19](https://react.dev/)
 - **Build Tool**: [Vite](https://vitejs.dev/)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Animations**: [Framer Motion](https://www.framer.com/motion/)
 - **Icons**: [Lucide React](https://lucide.dev/)
-- **Syntax Highlighting**: [React Syntax Highlighter](https://github.com/react-syntax-highlighter/react-syntax-highlighter)
 
 ## 🚀 Getting Started
 
@@ -47,7 +45,7 @@ By acting as a buffer and streaming bridge, Megaphone ensures that your microser
 
 2. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
 
 3. Start the development server:
@@ -64,12 +62,14 @@ By acting as a buffer and streaming bridge, Megaphone ensures that your microser
 
 ```text
 src/
-├── components/        # UI Components (Hero, Features, HowItWorks, etc.)
-├── assets/           # Images, fonts, and static assets
-├── App.tsx           # Main application layout
-├── main.tsx          # Application entry point
-└── index.css         # Global styles and Tailwind imports
+├── components/        # Shared navigation, footer, and documentation components
+├── pages/             # Landing page and documentation
+├── App.tsx            # Shared site layout
+├── entry-server.tsx  # Build-time page rendering
+└── index.css          # Global styles and Tailwind imports
 ```
+
+The build writes static HTML for the landing page and documentation to `dist/`. Use `npm run preview` to check the output under `/megaphone-website/`, the GitHub Pages base path.
 
 ## 🏗 How It Works
 
