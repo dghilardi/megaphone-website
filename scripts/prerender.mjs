@@ -45,10 +45,15 @@ try {
   });
   const { render } = await import(pathToFileURL(resolve(serverDirectory, 'entry-server.js')).href);
   const template = await readFile('dist/index.html', 'utf8');
+  const metadataMarker = /<!-- page-metadata:start -->[\s\S]*?<!-- page-metadata:end -->/;
+  const rootMarker = '<div id="root"></div>';
+  if (!metadataMarker.test(template) || !template.includes(rootMarker)) {
+    throw new Error('Prerender requires a fresh Vite build with metadata and root placeholders.');
+  }
   for (const page of pages) {
     const html = template
-      .replace(/<!-- page-metadata:start -->[\s\S]*?<!-- page-metadata:end -->/, () => metadata(page))
-      .replace('<div id="root"></div>', () => `<div id="root">${render(page.key)}</div>`);
+      .replace(metadataMarker, () => metadata(page))
+      .replace(rootMarker, () => `<div id="root">${render(page.key)}</div>`);
     const directory = resolve('dist', page.path);
     await mkdir(directory, { recursive: true });
     await writeFile(resolve(directory, 'index.html'), html);

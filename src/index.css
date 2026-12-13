@@ -127,10 +127,10 @@ code, pre { font-family: var(--mono); }
   .hero-copy > p { max-width: 53ch; }
   .delivery-diagram { width: 100%; }
   .use-case-layout { grid-template-columns: 1fr; }
-  .header-nav .header-section-link { display: none; }
 }
 
 @media (max-width: 650px) {
+  .header-nav .header-section-link { display: none; }
   .hero-copy h1 { font-size: clamp(2.45rem, 10.1vw, 3.8rem); }
   .integration-steps, .start-layout { grid-template-columns: minmax(0, 1fr); }
   .architecture-note .text-link { margin-inline-start: 0; }
@@ -167,6 +167,9 @@ code, pre { font-family: var(--mono); }
 .docs-content ol { list-style: decimal; }
 .docs-content a { color: var(--blue); text-decoration: underline; text-underline-offset: .2em; }
 .docs-content strong { color: var(--ink); }
+.docs-callout { padding: .9rem 1.1rem; border: 1px solid #405573; border-radius: .65rem; background: var(--panel); }
+.docs-content article .docs-callout-title { margin-bottom: .35rem; color: var(--blue); font-weight: 800; }
+.docs-content article .docs-callout > div > :last-child { margin-bottom: 0; }
 .docs-content code { font-size: .875em; color: #b7d4ff; overflow-wrap: anywhere; }
 .docs-content pre { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .65rem; background: #101927; white-space: pre-wrap; overflow-wrap: anywhere; }
 .docs-content .docs-scroll { overflow-x: auto; }
