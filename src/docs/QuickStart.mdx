@@ -36,7 +36,7 @@ Megaphone is configured via environment variables. Use the prefix `MEGAPHONE_`.
 
 | Variable | Required | Default | Description |
 | :------- | :------- | :------ | :---------- |
-| `MEGAPHONE_AGENT` | **Yes** | - | The unique identifier for this agent/instance. |
+| `MEGAPHONE_AGENT` | **Yes** | - | The agent name. Use letters, digits, hyphens or underscores. Dots separate the parts of an address. |
 | `MEGAPHONE_AGENT_WARMUP_SECS` | No | `60` | Wait before a new agent accepts channel creation. The local example disables this delay. |
 | `MEGAPHONE_ALLOW_CONSUMER_WRITE` | No | `true` | Set to `false` to make consumer addresses read-only. |
 | `MEGAPHONE_ADDRESS` | No | `0.0.0.0:3000` | The HTTP server bind address. |
