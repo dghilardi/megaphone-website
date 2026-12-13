@@ -4,10 +4,8 @@
   
   <!-- Onde sonore/diffusione (Brand-500: #3b82f6) -->
   <path d="M18 8C21.3137 8 24 10.6863 24 14C24 17.3137 21.3137 20 18 20" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" opacity="0.4">
-    <animate attributeName="opacity" values="0.4;1;0.4" dur="2s" repeatCount="indefinite" />
   </path>
   <path d="M20 11C21.6569 11 23 12.3431 23 14C23 15.6569 21.6569 17 20 17" stroke="#60a5fa" stroke-width="2" stroke-linecap="round">
-    <animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite" />
   </path>
 
   <!-- Corpo del Megafono -->

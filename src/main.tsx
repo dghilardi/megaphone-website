@@ -1,13 +1,31 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-import './index.css'
-import App from './App.tsx'
+import './index.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter basename="/megaphone-website">
-      <App />
-    </BrowserRouter>
-  </StrictMode>,
-)
+const root = document.getElementById('root');
+
+async function initialize() {
+  if (import.meta.env.DEV && root && !root.hasChildNodes()) {
+    const { renderDev } = await import('./dev');
+    await renderDev(root);
+    const anchor = window.location.hash.slice(1);
+    document.getElementById(anchor)?.scrollIntoView();
+  }
+
+  const button = document.querySelector<HTMLButtonElement>('[data-copy-command]');
+  const command = document.getElementById('docker-command');
+  const status = document.getElementById('copy-status');
+  if (!button || !command || !status || !navigator.clipboard) return;
+
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    status.classList.remove('sr-only');
+    status.classList.add('copy-status');
+    try {
+      await navigator.clipboard.writeText(command.textContent ?? '');
+      status.textContent = 'Command copied.';
+    } catch {
+      status.textContent = 'Could not copy. Select the command to copy it manually.';
+    }
+  });
+}
+
+void initialize();

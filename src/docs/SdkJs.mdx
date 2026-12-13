@@ -26,7 +26,7 @@ const poller = new MegaphonePoller('http://localhost:3000', 100);
 
 #### 2. Define the Handshake Factory
 
-This function is responsible for contacting your backend to get the channel details.
+The factory calls your backend for the consumer address and an optional channel reuse identifier. The SDK calls that identifier `producer` and passes it back to the factory. For a read-only browser, return an application-defined identifier in that field and keep Megaphone’s actual producer address on the backend. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
 
 ```typescript
 // Define your message type
@@ -36,12 +36,12 @@ interface ChatMessage {
 }
 
 // The factory function
-const chatRoomFactory = async (currentProducerAddress?: string) => {
+const chatRoomFactory = async (currentReuseId?: string) => {
     const headers: Record<string, string> = {};
     
     // If we are reconnecting, tell the backend to reuse the channel
-    if (currentProducerAddress) {
-        headers['use-channel'] = currentProducerAddress;
+    if (currentReuseId) {
+        headers['use-channel'] = currentReuseId;
     }
 
     const response = await fetch('http://my-backend-api/chat/join', {
@@ -49,12 +49,13 @@ const chatRoomFactory = async (currentProducerAddress?: string) => {
         headers
     });
     
+    if (!response.ok) throw new Error(`Could not join chat: ${response.status}`);
     const data = await response.json();
 
     return {
         channelAddress: {
             consumer: data.consumerAddress, // The address to read from
-            producer: data.producerAddress  // The address to write to (kept internally)
+            producer: data.reuseId // An application-defined ID for the next handshake
         },
         streamIds: ['main-chat'] // Topics to subscribe to
     };

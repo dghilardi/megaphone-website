@@ -2,7 +2,7 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## Rust Client
 
-The `megaphone-client` crate provides a robust, async Rust client for consuming Megaphone streams. It handles connection management, buffering, and deserialization automatically.
+The `megaphone` crate provides a robust, async Rust client for consuming Megaphone streams. It handles connection management, buffering, and deserialization automatically.
 
 ### Installation
 
@@ -10,8 +10,11 @@ Add the following to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-megaphone-client = "0.8" # Check crates.io for the latest version
-tokio = { version = "1", features = ["full"] }
+megaphone = { version = "0.10", features = ["client"] }
+anyhow = "1"
+futures = "0.3"
+reqwest = { version = "0.13", features = ["json"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -54,7 +57,12 @@ This is the most critical part. You don't connect directly to a raw URL. Instead
 
 ```rust
 use megaphone::client::model::StreamSpec;
-use std::collections::HashMap;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChannelDetails {
+    consumer_address: String,
+}
 
 // This function mimics your backend API call
 async fn join_chat_room(current_channel: Option<String>) -> anyhow::Result<StreamSpec> {
@@ -67,11 +75,11 @@ async fn join_chat_room(current_channel: Option<String>) -> anyhow::Result<Strea
         req = req.header("use-channel", channel);
     }
     
-    let res = req.send().await?.json::<HashMap<String, String>>().await?;
+    let res = req.send().await?.error_for_status()?.json::<ChannelDetails>().await?;
     
     Ok(StreamSpec {
         // The consumer address returned by your backend
-        channel: res.get("channelUuid").unwrap().to_string(),
+        channel: res.consumer_address,
         // The specific topics/stream IDs you want to listen to on this channel
         streams: vec![String::from("main-chat"), String::from("alerts")],
     })
@@ -109,5 +117,5 @@ println!("Job finished: {:?}", response);
 ```
 
 <Callout type="info" title="Automatic Reconnection">
-The `MegaphoneClient` automatically handles HTTP streaming disconnections. When the stream ends (e.g., server timeout or network blip), it attempts to reconnect using the same channel address logic defined in your initializer.
+The client issues another read when a poll ends normally. If the read loop stops after a connection error, your application can start a new subscription.
 </Callout>

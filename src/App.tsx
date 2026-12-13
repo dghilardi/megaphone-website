@@ -1,20 +1,14 @@
-import { Routes, Route } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import Home from './pages/Home';
-import Docs from './pages/Docs';
 
-function App() {
+export default function App({ children, isDocs = false }: { children: ReactNode; isDocs?: boolean }) {
   return (
-    <div className="min-h-screen bg-dark-bg selection:bg-brand-500/30 selection:text-brand-200">
-      <Navbar />
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/docs" element={<Docs />} />
-      </Routes>
+    <>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <Navbar isDocs={isDocs} />
+      {children}
       <Footer />
-    </div>
+    </>
   );
 }
-
-export default App;
