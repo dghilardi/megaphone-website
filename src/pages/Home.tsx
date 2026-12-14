@@ -14,7 +14,7 @@ const steps = [
 const tools = [
   { name: 'JavaScript SDK', description: 'Subscribe to channels from a browser or Node.js.', icon: Braces, label: 'JavaScript guide', href: `${docs}#sdk-js` },
   { name: 'Rust SDK', description: 'Consume channel messages in a Rust application.', icon: Code2, label: 'Rust guide', href: `${docs}#sdk-rust` },
-  { name: 'Kubernetes operator', description: 'Deploy and manage Megaphone on Kubernetes.', icon: Box, label: 'Operator on GitHub', href: `${github}-operator`, external: true },
+  { name: 'Kubernetes operator', description: 'Deploy and manage Megaphone on Kubernetes.', icon: Box, label: 'Operator guide', href: `${docs}#kubernetes-operator` },
 ];
 
 function DeliveryDiagram() {

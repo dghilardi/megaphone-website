@@ -2,7 +2,7 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## Kubernetes Operator
 
-The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When pods are replaced, it moves virtual agents to other brokers.
+The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces a pod, it moves virtual agents with open channels to other brokers. A pod that fails unexpectedly loses its channels.
 
 <Callout title="Experimental">
 The operator repository provides the CRD and an example resource. It does not include a Deployment or RBAC manifests for running the operator in a cluster. Use it only after testing it in your environment.
@@ -66,9 +66,9 @@ For a resource named `<name>`, the operator creates:
 
 | Resource | Purpose |
 | --- | --- |
-| Pods `mgp-<name>-<index>` | The brokers. |
+| Pods `mgp-<name>-<id>` | The brokers. `<id>` is a random number. |
 | Service `svc-<name>` (port 3000) | Creates channels. It selects pods that accept new channels. |
 | Services `svc-<name>-<agent>-read` and `svc-<name>-<agent>-write` (port 3000) | Reads and writes for one virtual agent. |
-| Service `mgp-<name>-<index>` (port 3001) | Sync traffic between brokers. Do not expose it to clients. |
+| Service `mgp-<name>-<id>` (port 3001) | Sync traffic between brokers. Do not expose it to clients. |
 
 Channel addresses start with the agent name. Route each read and write to the matching agent service, as described in [Architecture](#architecture).

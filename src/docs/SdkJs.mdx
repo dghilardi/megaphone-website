@@ -86,7 +86,7 @@ const subscription = stream$.subscribe({
 
 ### Recover from a failed read
 
-The SDK joins NDJSON lines split across reads and opens a new poll after the current response ends normally. Transport failures and HTTP `409`, `429` and `5xx` responses are retried up to three consecutive times with exponential backoff. HTTP `404` and other terminal failures end the current subscriptions with an error and clear the reuse identifier. Call `newUnboundedStream(factory)` again with backoff so the factory negotiates a channel. Retrying the existing Observable keeps the same address. Unsubscribing the last listener aborts the active request.
+The SDK joins NDJSON lines split across reads and opens a new poll after the current response ends normally. Transport failures and HTTP `409`, `429` and `5xx` responses are retried up to three consecutive times with exponential backoff. HTTP `404` and other terminal failures end the current subscriptions with an error and clear the reuse identifier. Call `newUnboundedStream(factory)` again with backoff so the factory negotiates a channel. Retrying an existing Observable keeps the address its factory returned. If the factory omitted `channelAddress`, retrying fails after the reader closes, so run the handshake again. Unsubscribing the last listener aborts the active request.
 
 ### Wait for a single response
 
