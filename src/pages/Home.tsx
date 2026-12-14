@@ -1,5 +1,5 @@
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Box, Braces, Code2, Copy, Github,
+  ArrowDown, ArrowRight, Box, Braces, Code2, Copy, Github,
   Layers3, Megaphone, Monitor, Server, Terminal, Workflow,
 } from 'lucide-react';
 import { dockerCommand, docs, github } from '../site';
@@ -123,13 +123,13 @@ export default function Home() {
           <p>The broker is open source. Use the HTTP API directly, or start with an SDK and deployment tooling.</p>
         </div>
         <ul className="ecosystem-list">
-          {tools.map(({ name, description, icon: Icon, label, href, external }) => (
+          {tools.map(({ name, description, icon: Icon, label, href }) => (
             <li key={name}>
               <Icon size={22} aria-hidden="true" />
               <div><h3>{name}</h3><p>{description}</p></div>
               <a className="text-link" href={href}>
                 {label}
-                {external ? <ArrowUpRight size={16} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
+                <ArrowRight size={16} aria-hidden="true" />
               </a>
             </li>
           ))}
