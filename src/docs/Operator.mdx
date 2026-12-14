@@ -1,0 +1,74 @@
+import { Callout } from "../components/docs/DocComponents";
+
+## Kubernetes Operator
+
+The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When pods are replaced, it moves virtual agents to other brokers.
+
+<Callout title="Experimental">
+The operator repository provides the CRD and an example resource. It does not include a Deployment or RBAC manifests for running the operator in a cluster. Use it only after testing it in your environment.
+</Callout>
+
+### Install the CRD
+
+```bash
+kubectl apply -f https://raw.githubusercontent.com/dghilardi/megaphone-operator/main/kube/megaphone-crd.yml
+```
+
+### Run the operator
+
+The operator uses the current kubeconfig, or the service account when it runs in a pod. To try it from a checkout of the repository:
+
+```bash
+RUST_LOG=info cargo run --release
+```
+
+The image is published as `dghila/megaphone-operator`. Its identity needs these permissions in every namespace that contains a `Megaphone` resource:
+
+| Resource | Verbs |
+| --- | --- |
+| `megaphones.d71.dev` | `get`, `list`, `watch`, `patch` |
+| `megaphones.d71.dev/status` | `patch` |
+| `pods` | `get`, `list`, `watch`, `create`, `delete`, `patch` |
+| `pods/exec` | `create`, `get` |
+| `services` | `list`, `create`, `patch`, `delete` |
+
+### Create a cluster
+
+```yaml
+apiVersion: d71.dev/v1
+kind: Megaphone
+metadata:
+  name: megaphone-demo
+  namespace: default
+spec:
+  replicas: 2
+  image: dghila/megaphone:0.11.3
+  virtualAgentsPerNode: 3
+  resources:
+    limits:
+      cpu: 50m
+      memory: 150Mi
+    requests:
+      cpu: 20m
+      memory: 50Mi
+```
+
+| Field | Description |
+| --- | --- |
+| `replicas` | The number of broker pods. |
+| `image` | The broker image. The operator runs `/app/megactl` inside it. |
+| `virtualAgentsPerNode` | The number of virtual agents each pod starts with. At least 1. |
+| `resources` | Optional CPU and memory requests and limits for the broker container. |
+
+### Created resources
+
+For a resource named `<name>`, the operator creates:
+
+| Resource | Purpose |
+| --- | --- |
+| Pods `mgp-<name>-<index>` | The brokers. |
+| Service `svc-<name>` (port 3000) | Creates channels. It selects pods that accept new channels. |
+| Services `svc-<name>-<agent>-read` and `svc-<name>-<agent>-write` (port 3000) | Reads and writes for one virtual agent. |
+| Service `mgp-<name>-<index>` (port 3001) | Sync traffic between brokers. Do not expose it to clients. |
+
+Channel addresses start with the agent name. Route each read and write to the matching agent service, as described in [Architecture](#architecture).

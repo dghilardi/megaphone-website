@@ -58,7 +58,7 @@ spec:
     spec:
       containers:
         - name: megaphone
-          image: dghila/megaphone:0.11.2
+          image: dghila/megaphone:0.11.3
           ports:
             - containerPort: 3000
           env:
@@ -75,7 +75,7 @@ spec:
               port: 3000
 ```
 
-The example disables warmup for independent brokers. A TCP readiness probe checks that the port accepts connections, so it can pass during warmup. If you enable warmup, let your backend retry channel creation with backoff when it reaches a warming broker. For operator-managed deployments, see the [Megaphone Kubernetes operator](https://github.com/dghilardi/megaphone-operator). Check its manifests and broker image version before using them.
+The example disables warmup for independent brokers. A TCP readiness probe checks that the port accepts connections, so it can pass during warmup. If you enable warmup, let your backend retry channel creation with backoff when it reaches a warming broker. For operator-managed deployments, see [Kubernetes Operator](#kubernetes-operator).
 
 ### Nginx routing example
 

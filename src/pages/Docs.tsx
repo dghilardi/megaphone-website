@@ -12,6 +12,7 @@ import Integration from "../docs/Integration.mdx";
 import ApiEndpoints from "../docs/ApiEndpoints.mdx";
 import SdkRust from "../docs/SdkRust.mdx";
 import SdkJs from "../docs/SdkJs.mdx";
+import Operator from "../docs/Operator.mdx";
 
 const docsSections = [
   {
@@ -28,6 +29,7 @@ const docsSections = [
       { id: "architecture", title: "Architecture", component: Architecture },
       { id: "channels", title: "Channels", component: Channels },
       { id: "integration", title: "Integration Pattern", component: Integration },
+      { id: "kubernetes-operator", title: "Kubernetes Operator", component: Operator },
     ],
   },
   {

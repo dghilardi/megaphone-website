@@ -28,7 +28,7 @@ const poller = new MegaphonePoller('http://localhost:3000', 100);
 
 The SDK calls the factory when you create a subscription. When the factory returns a channel address, it must provide both the consumer address and a string in the `producer` field. The SDK passes that string back to the factory when you add a subscription while the reader is active. For a read-only browser, return an application-defined identifier in that field and keep Megaphone’s actual producer address on the backend. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
 
-Subscribe to the first stream before creating additional subscriptions on the same poller. When the SDK supplies a reuse ID, return the same consumer address because the reader stays on that channel. Use each stream ID only once per poller.
+Subscribe to the first stream before creating additional subscriptions on the same poller. When the SDK supplies a reuse ID, return the same consumer address, or omit `channelAddress`, because the reader stays on that channel. Each poller reads one channel at a time: a subscription with a different consumer address receives an error. Use a separate poller to read another channel in parallel.
 
 ```typescript
 // Define your message type
@@ -86,15 +86,11 @@ const subscription = stream$.subscribe({
 
 ### Recover from a failed read
 
-The SDK opens a new poll after the current response ends normally. If the read fails, it reports an error to the subscriber. After a failed read, the poller clears the reuse identifier. Call `newUnboundedStream(factory)` again with backoff so the factory negotiates a channel. Retrying the existing Observable keeps the same address. If your backend can reuse the old channel, identify it through your application session.
-
-<Callout title="NDJSON framing in 0.10.3">
-The SDK parses each decoded response chunk separately. A JSON line split across chunks can cause a parse error, including when traffic passes through a proxy. For integrations that need to handle arbitrary chunk boundaries, use the [HTTP read endpoint](#api-endpoints) with a parser that buffers incomplete lines.
-</Callout>
+The SDK joins NDJSON lines split across reads and opens a new poll after the current response ends normally. Transport failures and HTTP `409`, `429` and `5xx` responses are retried up to three consecutive times with exponential backoff. HTTP `404` and other terminal failures end the current subscriptions with an error and clear the reuse identifier. Call `newUnboundedStream(factory)` again with backoff so the factory negotiates a channel. Retrying the existing Observable keeps the same address. Unsubscribing the last listener aborts the active request.
 
 ### Wait for a single response
 
-Use `newDelayedResponse` for one event, such as a job result. Use RxJS `firstValueFrom` to resolve when the event arrives and unsubscribe. The timeout keeps the application from waiting indefinitely.
+Use `newDelayedResponse` for one event, such as a job result. The Observable completes after one event from each requested stream. Use RxJS `firstValueFrom` to resolve when the event arrives and unsubscribe. The timeout keeps the application from waiting indefinitely.
 
 ```typescript
 import { firstValueFrom, timeout } from 'rxjs';

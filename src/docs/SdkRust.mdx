@@ -116,7 +116,5 @@ println!("Job finished: {:?}", response);
 ```
 
 <Callout title="After a read stops">
-The client issues another read when a poll ends normally. The 0.10 client does not expose the HTTP status of a failed read, so it can keep polling an expired channel without backoff. After a transport error stops the reader, the SDK clears its stored address. Use your application session to track any channel you intend to reuse. If a response never arrives, use an application-level timeout to trigger a fresh handshake. Use the [HTTP API](#api-endpoints) directly if you need to handle `404` explicitly.
-
-The client also parses each received chunk on its own. If a JSON line is split across chunks, it can be discarded. For integrations that need to handle arbitrary chunk boundaries, buffer incomplete lines when consuming the HTTP stream directly.
+The client joins NDJSON lines split across HTTP frames and opens another read when a poll ends normally. Transport failures and HTTP `409`, `429` and `5xx` responses are retried up to three consecutive times with exponential backoff. HTTP `404` and other terminal failures close the channel's streams. To recover an expired channel, run your channel handshake again. Dropping the last subscription cancels the active request. A deduplication buffer size of zero disables deduplication.
 </Callout>
