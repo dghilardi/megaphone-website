@@ -2,7 +2,7 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## Kubernetes Operator
 
-The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces a pod, it moves virtual agents with open channels to other brokers. A pod that fails unexpectedly loses its channels.
+The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces or removes a pod, for example after a spec change or a scale-down, it moves virtual agents with open channels to other brokers. A pod that fails unexpectedly loses its channels.
 
 <Callout title="Experimental">
 The operator repository provides the CRD and an example resource. It does not include a Deployment or RBAC manifests for running the operator in a cluster. Use it only after testing it in your environment.
@@ -12,11 +12,12 @@ The operator repository provides the CRD and an example resource. It does not in
 
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/dghilardi/megaphone-operator/main/kube/megaphone-crd.yml
+kubectl wait --for=condition=Established --timeout=60s crd/megaphones.d71.dev
 ```
 
 ### Run the operator
 
-The operator uses the current kubeconfig, or the service account when it runs in a pod. To try it from a checkout of the repository:
+The operator uses the current kubeconfig, or the service account when it runs in a pod. To try it from a checkout of the repository, run it in its own terminal, because it stays in the foreground:
 
 ```bash
 RUST_LOG=info cargo run --release --bin megaphone-operator
@@ -24,15 +25,17 @@ RUST_LOG=info cargo run --release --bin megaphone-operator
 
 The image is published as `dghila/megaphone-operator`. It watches `Megaphone` resources and pods in all namespaces, so grant these permissions cluster-wide, for example with a ClusterRole:
 
-| Resource | Verbs |
-| --- | --- |
-| `megaphones.d71.dev` | `get`, `list`, `watch`, `patch` |
-| `megaphones.d71.dev/status` | `patch` |
-| `pods` | `get`, `list`, `watch`, `create`, `delete`, `patch` |
-| `pods/exec` | `create`, `get` |
-| `services` | `list`, `create`, `patch`, `delete` |
+| API group | Resource | Verbs |
+| --- | --- | --- |
+| `d71.dev` | `megaphones` | `get`, `list`, `watch`, `patch` |
+| `d71.dev` | `megaphones/status` | `patch` |
+| `""` (core) | `pods` | `get`, `list`, `watch`, `create`, `delete`, `patch` |
+| `""` (core) | `pods/exec` | `create`, `get` |
+| `""` (core) | `services` | `list`, `create`, `patch`, `delete` |
 
 ### Create a cluster
+
+In another terminal, apply a `Megaphone` resource:
 
 ```yaml
 apiVersion: d71.dev/v1
