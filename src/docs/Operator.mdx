@@ -2,7 +2,7 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## Kubernetes Operator
 
-The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces or removes a pod, for example after a spec change or a scale-down, it moves virtual agents with open channels to other brokers. A pod that fails unexpectedly loses its channels.
+The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces or removes a pod, for example after a spec change or a scale-down, it tries to move virtual agents with open channels to other available brokers. A pod that fails unexpectedly loses its channels.
 
 <Callout title="Experimental">
 The operator repository provides the CRD and an example resource. It does not include a Deployment or RBAC manifests for running the operator in a cluster. Use it only after testing it in your environment.
