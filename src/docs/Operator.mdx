@@ -19,10 +19,10 @@ kubectl apply -f https://raw.githubusercontent.com/dghilardi/megaphone-operator/
 The operator uses the current kubeconfig, or the service account when it runs in a pod. To try it from a checkout of the repository:
 
 ```bash
-RUST_LOG=info cargo run --release
+RUST_LOG=info cargo run --release --bin megaphone-operator
 ```
 
-The image is published as `dghila/megaphone-operator`. Its identity needs these permissions in every namespace that contains a `Megaphone` resource:
+The image is published as `dghila/megaphone-operator`. It watches `Megaphone` resources and pods in all namespaces, so grant these permissions cluster-wide, for example with a ClusterRole:
 
 | Resource | Verbs |
 | --- | --- |
@@ -56,7 +56,7 @@ spec:
 | Field | Description |
 | --- | --- |
 | `replicas` | The number of broker pods. |
-| `image` | The broker image. The operator runs `/app/megactl` inside it. |
+| `image` | The broker image. The operator runs `/app/megactl` inside it. Use a broker version you have tested with the operator. |
 | `virtualAgentsPerNode` | The number of virtual agents each pod starts with. At least 1. |
 | `resources` | Optional CPU and memory requests and limits for the broker container. |
 
