@@ -1,70 +1,60 @@
-import type { ComponentProps } from "react";
-import { MDXProvider } from "@mdx-js/react";
-import HighlightedCode from "../components/docs/HighlightedCode";
-import { Callout } from "../components/docs/DocComponents";
+import type { ComponentProps } from 'react';
+import { MDXProvider } from '@mdx-js/react';
+import HighlightedCode from '../components/docs/HighlightedCode';
+import { Callout } from '../components/docs/DocComponents';
+import { docs, docsPage } from '../site';
+import { docsGroups, sections } from './sections';
 
-import Introduction from "../docs/Introduction.mdx";
-import Installation from "../docs/Installation.mdx";
-import QuickStart from "../docs/QuickStart.mdx";
-import Architecture from "../docs/Architecture.mdx";
-import Channels from "../docs/Channels.mdx";
-import Integration from "../docs/Integration.mdx";
-import ApiEndpoints from "../docs/ApiEndpoints.mdx";
-import SdkRust from "../docs/SdkRust.mdx";
-import SdkJs from "../docs/SdkJs.mdx";
-import Operator from "../docs/Operator.mdx";
+type Section = (typeof sections)[number];
 
-const docsSections = [
-  {
-    title: "Getting Started",
-    items: [
-      { id: "introduction", title: "Introduction", component: Introduction },
-      { id: "installation", title: "Installation", component: Installation },
-      { id: "quickstart", title: "Quick Start", component: QuickStart },
-    ],
-  },
-  {
-    title: "Core Concepts",
-    items: [
-      { id: "architecture", title: "Architecture", component: Architecture },
-      { id: "channels", title: "Channels", component: Channels },
-      { id: "integration", title: "Integration Pattern", component: Integration },
-      { id: "kubernetes-operator", title: "Kubernetes Operator", component: Operator },
-    ],
-  },
-  {
-    title: "API Reference",
-    items: [{ id: "api-endpoints", title: "HTTP API", component: ApiEndpoints }],
-  },
-  {
-    title: "Client SDKs",
-    items: [
-      { id: "sdk-rust", title: "Rust Client", component: SdkRust },
-      { id: "sdk-js", title: "JavaScript Client", component: SdkJs },
-    ],
-  },
-];
+// Anchors inside a section, so section pages can link to them. The build fails on a missing one.
+const subAnchors: Record<string, string> = {
+  'write-batch': 'api-endpoints',
+  'production-deployment': 'architecture',
+};
 
-const components = {
-  h1: (props: ComponentProps<"h2">) => <h2 {...props} />,
-  table: (props: ComponentProps<"table">) => (
+function pageHref(href: string | undefined, current: string) {
+  if (!href?.startsWith('#')) return href;
+  const anchor = href.slice(1);
+  const owner = sections.some(({ id }) => id === anchor) ? anchor : subAnchors[anchor];
+  if (!owner || owner === current) return href;
+  return `${docsPage(owner)}${owner === anchor ? '' : href}`;
+}
+
+function Table(props: ComponentProps<'table'>) {
+  return (
     <div className="docs-scroll" tabIndex={0} role="group" aria-label="Scrollable table">
       <table {...props} />
     </div>
-  ),
-  code: HighlightedCode,
-  Callout,
-};
+  );
+}
 
-function Contents() {
+function mdxComponents(current?: Section) {
+  const shared = { table: Table, code: HighlightedCode, Callout };
+  if (!current) {
+    return { ...shared, h1: (props: ComponentProps<'h2'>) => <h2 {...props} /> };
+  }
+  const title = (props: ComponentProps<'h1'>) => <h1 {...props} />;
+  return {
+    ...shared,
+    h1: title,
+    h2: title,
+    a: ({ href, ...props }: ComponentProps<'a'>) => <a {...props} href={pageHref(href, current.id)} />,
+  };
+}
+
+function Contents({ current }: { current?: Section }) {
   return (
     <nav aria-label="Documentation contents">
-      {docsSections.map((section) => (
-        <div key={section.title}>
-          <p>{section.title}</p>
+      <a href={docs} aria-current={current ? undefined : 'page'}>All on one page</a>
+      {docsGroups.map((group) => (
+        <div key={group.title}>
+          <p>{group.title}</p>
           <ul>
-            {section.items.map(({ id, title }) => (
-              <li key={id}><a href={`#${id}`}>{title}</a></li>
+            {group.items.map(({ id, title }) => (
+              <li key={id}>
+                <a href={current ? docsPage(id) : `#${id}`} aria-current={current?.id === id ? 'page' : undefined}>{title}</a>
+              </li>
             ))}
           </ul>
         </div>
@@ -73,23 +63,44 @@ function Contents() {
   );
 }
 
-export default function Docs() {
+function Pager({ current }: { current: Section }) {
+  const index = sections.findIndex(({ id }) => id === current.id);
+  const previous = sections[index - 1];
+  const next = sections[index + 1];
+  return (
+    <nav className="docs-pager" aria-label="Previous and next page">
+      {previous && <a className="pager-previous" href={docsPage(previous.id)}><span>Previous</span>{previous.title}</a>}
+      {next && <a className="pager-next" href={docsPage(next.id)}><span>Next</span>{next.title}</a>}
+    </nav>
+  );
+}
+
+export default function Docs({ current }: { current?: Section }) {
   return (
     <main id="main-content" tabIndex={-1} className="site-container docs-layout">
-      <aside className="docs-sidebar"><Contents /></aside>
+      <aside className="docs-sidebar"><Contents current={current} /></aside>
       <div className="docs-content">
-        <h1>Megaphone documentation</h1>
+        {current ? (
+          <p className="docs-crumbs"><a href={docs}>Documentation</a> / {current.group}</p>
+        ) : (
+          <>
+            <h1>Megaphone documentation</h1>
+            <p className="docs-intro">Every guide on one page. Each section also has a page of its own.</p>
+          </>
+        )}
         <details className="docs-mobile-nav">
           <summary>Table of contents</summary>
-          <Contents />
+          <Contents current={current} />
         </details>
-        <MDXProvider components={components}>
-          {docsSections.flatMap((section) => section.items).map(({ id, component: Content }) => (
+        <MDXProvider components={mdxComponents(current)}>
+          {(current ? [current] : sections).map(({ id, title, component: Content }) => (
             <article id={id} key={id}>
               <Content />
+              {!current && <p className="docs-permalink"><a href={docsPage(id)}>Open {title} as a page</a></p>}
             </article>
           ))}
         </MDXProvider>
+        {current && <Pager current={current} />}
       </div>
     </main>
   );

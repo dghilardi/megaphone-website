@@ -1,7 +1,47 @@
 ## Installation
 
-The easiest way to run Megaphone is using Docker.
+### Broker with Docker (recommended)
+
+Pull the published `0.11.4` broker image:
 
 ```bash
 docker pull dghila/megaphone:0.11.4
 ```
+
+Run a local broker on port `3000` with warmup disabled and read-only consumer addresses enforced:
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 \
+  -e MEGAPHONE_AGENT=main \
+  -e MEGAPHONE_AGENT_WARMUP_SECS=0 \
+  -e MEGAPHONE_ALLOW_CONSUMER_WRITE=false \
+  dghila/megaphone:0.11.4
+```
+
+### Broker with Cargo
+
+You can also install `megaphone-broker` `0.11.4` from [crates.io](https://crates.io/crates/megaphone-broker) (requires `protoc` in `PATH` to compile the gRPC definitions):
+
+```bash
+cargo install megaphone-broker --version 0.11.4
+```
+
+Add `--features bin-cli` if you also want the `megactl` management CLI. When running the binary locally as a non-root user, point `MEGAPHONE_MNG_SOCKET_PATH` to a writable location such as `/tmp/megaphone.sock`:
+
+```bash
+MEGAPHONE_AGENT=main \
+MEGAPHONE_AGENT_WARMUP_SECS=0 \
+MEGAPHONE_ALLOW_CONSUMER_WRITE=false \
+MEGAPHONE_MNG_SOCKET_PATH=/tmp/megaphone.sock \
+megaphone-broker
+```
+
+### Ecosystem packages
+
+| Component | Package | Install / Image | License | Guide |
+| :-------- | :------ | :-------------- | :------ | :---- |
+| Broker | [`megaphone-broker`](https://crates.io/crates/megaphone-broker) `0.11.4` | `docker pull dghila/megaphone:0.11.4` | AGPL-3.0-only | [Quick Start](#quickstart), [Configuration](#configuration) |
+| JavaScript / TypeScript client | [`megaphone-client`](https://www.npmjs.com/package/megaphone-client) | `npm install megaphone-client rxjs` | MIT | [Node.js Example](#node), [JavaScript Client](#sdk-js) |
+| Rust client | [`megaphone`](https://crates.io/crates/megaphone) `0.10.9` | `megaphone = { version = "0.10.9", features = ["client"] }` | MIT | [Rust Client](#sdk-rust) |
+| Kubernetes operator *(experimental)* | [`megaphone-operator`](https://crates.io/crates/megaphone-operator) | `dghila/megaphone-operator` | MIT | [Kubernetes Operator](#kubernetes-operator) |
+| Chat demo | [`megaphone-demo`](https://github.com/dghilardi/megaphone-demo) | Docker Compose stack (React, Deno, Nginx) | MIT | [Use Cases](#use-cases) |

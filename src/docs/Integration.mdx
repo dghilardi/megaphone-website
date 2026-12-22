@@ -1,11 +1,31 @@
 ## Integration Pattern
 
-A common pattern for integrating Megaphone is the "Channel Handshake".
+The standard way to integrate Megaphone is the **Channel Handshake**. Your application remains responsible for authentication, authorization, and durable state; Megaphone handles only live event delivery.
 
-1. **Client** asks your **Backend** for a channel (e.g., "Join Room X").
-2. **Backend** calls Megaphone to `/create` a channel (or retrieves an existing one).
-3. **Backend** returns the `consumerAddress` to the Client and keeps the `producerAddress` for itself.
-4. **Client** connects to Megaphone using the `consumerAddress`.
-5. **Backend** publishes events to the `producerAddress`.
+### The 5-step handshake
 
-For read-only clients, set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
+1. **Client** calls your **Backend** to subscribe to a resource (for example `POST /jobs/7/subscribe` or `POST /room/general`) using your normal session or token authentication.
+2. **Backend** verifies access, calls `POST /create` on Megaphone (or reuses an existing channel belonging to that client), and records the mapping from the resource to the channel's `producerAddress`.
+3. **Backend** returns the `consumerAddress`, an application-defined reuse identifier (if the client may subscribe to more streams later), and the current persisted state (such as `currentPercent: 42`). It keeps `producerAddress` on the server.
+4. **Client** renders the initial state and opens `GET /read/{consumerAddress}` via an SDK (typically through a same-origin reverse proxy with buffering disabled).
+5. **Backend** (or a background worker) publishes updates with `POST /write/{producerAddress}/{streamId}` or [`POST /write-batch`](#write-batch).
+
+For read-only clients, set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker (see [Configuration](#configuration)).
+
+### Reusing one channel across streams
+
+A single browser tab should maintain one Megaphone channel even when it listens to multiple topics (for example `progress` and `notifications`):
+
+- On the first subscription, your backend creates a channel and returns `{ consumerAddress, reuseId }`, where `reuseId` is an opaque app-defined token (not the raw `producerAddress`).
+- When the client adds another subscription on the same `MegaphonePoller`, the SDK passes `reuseId` into your factory so it can send a header such as `use-channel: <reuseId>` to your backend.
+- Your backend looks up the existing `producerAddress` for `reuseId`, attaches the new subscription server-side, and returns the same `consumerAddress` (or omits it).
+
+### Recovering from expiry or restarts
+
+Because channels live in memory and expire after ~60 seconds without a read, design recovery into the handshake itself:
+
+- If a read fails with `404 NOT_FOUND`, run the handshake again without the stale reuse identifier to allocate a fresh channel.
+- Return the latest persisted state (job percentage, unread notifications, recent chat messages) in the handshake response so the client catches up cleanly without relying on broker replay.
+- On the write side, remove expired channels from your backend registry when `POST /write` returns `404 NOT_FOUND` or `POST /write-batch` reports `NOT_FOUND` in `failures` (or listen for the `on-channel-deleted` webhook in [Configuration](#configuration)).
+
+See [Node.js Example](#node), [JavaScript Client](#sdk-js), [Rust Client](#sdk-rust), and [Use Cases](#use-cases) for concrete implementations, or [Troubleshooting](#troubleshooting) if a handshake or stream fails.

@@ -1,6 +1,14 @@
 ## Architecture
 
-Start with one broker for local development or a single-instance deployment. It keeps channels in memory and requires no shared database. Each channel belongs to an agent, whose name prefixes both addresses. Your application handles authentication and channel assignment. The broker handles the buffering and HTTP delivery.
+Start with one broker for local development or a single-instance deployment. It keeps channels in memory and requires no shared database. Each channel belongs to an agent, whose name prefixes both addresses. Your application handles authentication, authorization, and durable state; the broker handles buffering and HTTP delivery.
+
+### Deployment topologies
+
+| Topology | When to use | Trade-offs |
+| :------- | :---------- | :--------- |
+| **Single broker** | Local development, small apps, or single-node deployments. | Simplest setup—no agent-based routing layer needed. Restarts drop active channels. |
+| **Multiple independent brokers** | Horizontal scaling across several pods or VMs. | Spreads channels across instances by routing on the address prefix. No replication or automatic failover; stopping a broker drops its channels. |
+| **Operator-managed cluster *(experimental)*** | Kubernetes clusters that need planned pod replacement with channel migration. | Uses virtual agents and internal gRPC sync (`3001`) to pipe open channels during planned pod replacement. Unexpected pod crashes still lose channels. See [Kubernetes Operator](#kubernetes-operator). |
 
 ### Routing with independent brokers
 
@@ -9,7 +17,7 @@ Running several independent brokers spreads new channels across instances. Keep 
 | Request | Where to send it |
 | --- | --- |
 | `POST /create` | Any ready broker that accepts new channels. |
-| `GET /read/{consumerAddress}` and `POST /write/{producerAddress}/{streamId}` | The broker identified by the address prefix. Preserve the whole address and path. |
+| `GET /read/{consumerAddress}` and `POST /write/{producerAddress}/{streamId}` | The broker identified by the address prefix (the segment before the first `.`). Preserve the whole address and path. |
 | `POST /write-batch` and `POST /channelsExists` | The owning broker. Split multi-broker requests by owner on your backend. |
 | `GET /metrics` | Scrape each broker individually over an internal endpoint. |
 
@@ -103,6 +111,9 @@ http {
         location ~ ^/(read|write)/ {
             if ($megaphone_target = "") { return 404; }
             proxy_buffering off;
+            proxy_cache off;
+            gzip off;
+            proxy_http_version 1.1;
             proxy_read_timeout 30s;
             proxy_pass http://$megaphone_target$request_uri;
         }
@@ -114,8 +125,8 @@ Use this as a routing example behind your application gateway. It omits TLS and 
 
 <h3 id="production-deployment">Before deploying to production</h3>
 
-- **Access:** Terminate TLS at your gateway. Authenticate the channel handshake in your application and authorize who receives the consumer address. Allow browser traffic only to the read path it needs. Keep create, write and operational endpoints on trusted routes. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` for read-only clients and avoid logging full channel addresses at the proxy.
-- **Browser origins:** Prefer a same-origin route to the read endpoint. If the broker URL is cross-origin, configure the gateway to allow the exact frontend origins and handle any required preflight requests. [CORS reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
-- **Streaming:** Turn off response buffering and caching on the read path. Set idle timeouts on every hop above `MEGAPHONE_POLL_DURATION_MILLIS` so an idle poll can finish normally. Verify that an event reaches the browser before the poll closes. [Nginx proxy reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering)
-- **Restarts:** With independent brokers, stopping an instance loses its in-memory channels and buffered events. Drain new channel creation before maintenance where possible. Have clients recover through your handshake and reload application state when their old channel is gone. Pin the broker image to a tested tag or digest.
-- **Monitoring:** Scrape `/metrics` from each instance without exposing it to browsers. Watch `megaphone_messages_lost`, `megaphone_messages_unroutable` and write timeouts in your gateway or application logs. Investigate sustained increases alongside the channel creation and read rates.
+- **Access:** Terminate TLS at your gateway. Authenticate the channel handshake in your application and authorize who receives the consumer address. Allow browser traffic only to the `/read/` path it needs. Keep `/create`, `/write`, `/write-batch`, `/channelsExists`, `/metrics`, the gRPC sync port (`3001`), and the management Unix socket (`/run/megaphone.sock`) internal only. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` for read-only clients and avoid logging full channel addresses at the proxy.
+- **Browser origins:** Prefer a same-origin route to the read endpoint. Megaphone does not emit CORS headers; if the broker URL is cross-origin, configure the gateway to allow the exact frontend origins and handle any required preflight requests. [CORS reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
+- **Streaming:** Turn off response buffering, caching, and compression on the read path. Set idle/read timeouts on every hop above `MEGAPHONE_POLL_DURATION_MILLIS` (default `20000` ms) so an idle poll can finish normally. Verify that an event reaches the browser before the poll closes—see [Troubleshooting](#troubleshooting) for a quick `curl -fsSN` check. [Nginx proxy reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering)
+- **Restarts:** With independent brokers, stopping an instance loses its in-memory channels and buffered events. Drain new channel creation before maintenance where possible. Have clients recover through your [handshake](#integration) and reload application state when their old channel is gone. Pin the broker image to a tested tag or digest (such as `dghila/megaphone:0.11.4`).
+- **Monitoring:** Scrape `/metrics` from each instance without exposing it to browsers. Watch `megaphone_messages_lost`, `megaphone_messages_unroutable`, `megaphone_consumer_address_writes`, and write timeouts in your gateway or application logs. See [Configuration](#configuration) for the full list of broker metrics and settings.

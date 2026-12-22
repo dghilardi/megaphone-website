@@ -1,0 +1,81 @@
+import { Callout } from "../components/docs/DocComponents";
+
+## Node.js Example
+
+Send and read your first event with Node.js and [`megaphone-client`](https://www.npmjs.com/package/megaphone-client). This example uses Node.js 24.
+
+### 1. Start the broker
+
+Start a local broker in one terminal:
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 \
+  -e MEGAPHONE_AGENT=main \
+  -e MEGAPHONE_AGENT_WARMUP_SECS=0 \
+  -e MEGAPHONE_ALLOW_CONSUMER_WRITE=false \
+  dghila/megaphone:0.11.4
+```
+
+### 2. Install the client
+
+In a second terminal, install `megaphone-client` and `rxjs` in an empty directory:
+
+```bash
+npm install megaphone-client rxjs
+```
+
+### 3. Send and read a progress event
+
+Save the following script as `first-event.mjs`. It plays both sides of a job progress update so you can try the client end to end before building a backend.
+
+```typescript
+import { MegaphonePoller } from 'megaphone-client';
+import { firstValueFrom, timeout } from 'rxjs';
+
+const broker = process.env.MEGAPHONE_URL ?? 'http://127.0.0.1:3000';
+
+async function post(path, body) {
+  const response = await fetch(broker + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error(`Broker returned HTTP ${response.status}`);
+  return response.json();
+}
+
+// Backend. The broker buffers this update until the client starts reading.
+const { consumerAddress, producerAddress } = await post('/create');
+await post(`/write/${producerAddress}/progress`, { percent: 42 });
+
+// Client. Only the consumer address and an app-defined identifier cross the boundary.
+const poller = new MegaphonePoller(broker, 100);
+const updates = await poller.newUnboundedStream(async () => ({
+  channelAddress: { consumer: consumerAddress, producer: 'job-7' },
+  streamIds: ['progress'],
+}));
+
+// Take one update and close the subscription.
+const event = await firstValueFrom(updates.pipe(timeout(5000)));
+console.log(`${event.sid}: ${event.body.percent}%`);
+```
+
+Run it:
+
+```bash
+node first-event.mjs
+```
+
+The script prints `progress: 42%` and exits cleanly. `firstValueFrom` unsubscribes after the first matching event, which aborts the active HTTP poll.
+
+<Callout title="In your application">
+  Keep `POST /create` and `POST /write/...` on your backend, and return only `consumerAddress` and an application-defined reuse ID (such as `'job-7'`) to the client. Leave `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` enabled so clients can only read.
+</Callout>
+
+### Next steps
+
+- Follow the [Integration Pattern](#integration) to wire up an authenticated channel handshake.
+- Read the [JavaScript Client](#sdk-js) guide for continuous subscriptions, channel reuse, error recovery, and browser proxy setup.
+- See [Use Cases](#use-cases) for job progress bars, notifications, streaming AI replies, and the chat demo.
+- Compare with the [Rust Client](#sdk-rust) equivalent, or check [Troubleshooting](#troubleshooting) if a request fails.

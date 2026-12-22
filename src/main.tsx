@@ -2,6 +2,38 @@ import './index.css';
 
 const root = document.getElementById('root');
 
+function addCopyButtons() {
+  if (!navigator.clipboard) return;
+  for (const pre of document.querySelectorAll<HTMLPreElement>('pre[data-copy], .docs-content pre')) {
+    const block = document.createElement('div');
+    block.className = 'code-block';
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    const label = document.createElement('span');
+    label.textContent = pre.dataset.copy || 'Code';
+    const status = document.createElement('span');
+    status.className = 'copy-status';
+    status.setAttribute('role', 'status');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy-button';
+    button.textContent = 'Copy';
+    button.setAttribute('aria-label', `Copy ${label.textContent.toLowerCase()}`);
+    button.addEventListener('click', async () => {
+      status.textContent = '';
+      try {
+        await navigator.clipboard.writeText(pre.textContent ?? '');
+        status.textContent = 'Copied';
+      } catch {
+        status.textContent = 'Copy failed. Select the text.';
+      }
+    });
+    pre.before(block);
+    bar.append(label, status, button);
+    block.append(bar, pre);
+  }
+}
+
 async function initialize() {
   if (import.meta.env.DEV && root && !root.hasChildNodes()) {
     const { renderDev } = await import('./dev');
@@ -9,34 +41,7 @@ async function initialize() {
     const anchor = window.location.hash.slice(1);
     document.getElementById(anchor)?.scrollIntoView();
   }
-
-  const diagram = document.querySelector('[data-delivery-diagram]');
-  if (diagram && 'IntersectionObserver' in window) {
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio < 0.7) return;
-      diagram.classList.add('flow-playing');
-      observer.disconnect();
-    }, { threshold: 0.7 });
-    observer.observe(diagram);
-  }
-
-  const button = document.querySelector<HTMLButtonElement>('[data-copy-command]');
-  const command = document.getElementById('docker-command');
-  const status = document.getElementById('copy-status');
-  if (!button || !command || !status || !navigator.clipboard) return;
-
-  button.hidden = false;
-  button.addEventListener('click', async () => {
-    status.textContent = '';
-    status.classList.remove('sr-only');
-    status.classList.add('copy-status');
-    try {
-      await navigator.clipboard.writeText(command.textContent ?? '');
-      status.textContent = 'Command copied.';
-    } catch {
-      status.textContent = 'Could not copy. Select the command to copy it manually.';
-    }
-  });
+  addCopyButtons();
 }
 
 void initialize();

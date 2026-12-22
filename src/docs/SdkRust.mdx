@@ -2,29 +2,110 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## Rust Client
 
-The `megaphone` crate provides an async Rust client for reading channels. It opens HTTP polls, deduplicates recent event IDs, and deserializes payloads into your message type.
+The [`megaphone`](https://crates.io/crates/megaphone) `0.10.9` crate provides an async Rust client (`features = ["client"]`) for reading Megaphone channels. It opens streamed HTTP polls, joins NDJSON lines across frames, deduplicates recent event IDs, and deserializes event bodies into your Rust types.
 
 ### Installation
 
-Add the following to your `Cargo.toml`:
+Add `megaphone` `0.10.9` with the `client` feature to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-megaphone = { version = "0.10", features = ["client"] }
+megaphone = { version = "0.10.9", features = ["client"] }
 anyhow = "1"
 futures = "0.3"
 reqwest = { version = "0.13", features = ["json"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 ```
 
-### Usage
+### Send and read your first event
 
-The core of the library is the `MegaphoneClient`. It uses a "Channel Handshake" pattern where you provide a closure that knows how to negotiate a channel with your backend.
+This standalone program is the Rust equivalent of the [Node.js Example](#node) example. Start a local broker first:
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 \
+  -e MEGAPHONE_AGENT=main \
+  -e MEGAPHONE_AGENT_WARMUP_SECS=0 \
+  -e MEGAPHONE_ALLOW_CONSUMER_WRITE=false \
+  dghila/megaphone:0.11.4
+```
+
+Save the following as `src/main.rs` and run `cargo run`. It creates a channel, posts `{"percent": 42}` to stream `progress`, reads one event, prints `progress: 42%`, and exits:
+
+```rust
+use std::time::Duration;
+
+use futures::StreamExt;
+use megaphone::client::{model::StreamSpec, MegaphoneClient};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatedChannel {
+    consumer_address: String,
+    producer_address: String,
+}
+
+#[derive(Deserialize)]
+struct Progress {
+    percent: u8,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let broker = std::env::var("MEGAPHONE_URL")
+        .unwrap_or_else(|_| String::from("http://127.0.0.1:3000"));
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+
+    // Backend. The broker buffers this update until the client starts reading.
+    let channel: CreatedChannel = http
+        .post(format!("{broker}/create"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    http.post(format!("{broker}/write/{}/progress", channel.producer_address))
+        .json(&serde_json::json!({ "percent": 42 }))
+        .send()
+        .await?
+        .error_for_status()?;
+
+    // Client. Include /read in the base URL; the client appends the consumer address.
+    let mut client = MegaphoneClient::new(&format!("{broker}/read"), 100);
+    let consumer_address = channel.consumer_address;
+    let mut updates = client
+        .new_unbounded_stream::<_, anyhow::Error, _, Progress>(move |_current| {
+            let consumer_address = consumer_address.clone();
+            async move {
+                Ok(StreamSpec {
+                    channel: consumer_address,
+                    streams: vec![String::from("progress")],
+                })
+            }
+        })
+        .await?;
+
+    // Take one update and drop the stream to stop polling.
+    let event = tokio::time::timeout(Duration::from_secs(5), updates.next())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Stream closed before receiving an event"))??;
+    println!("progress: {}%", event.percent);
+    Ok(())
+}
+```
+
+### Usage with a backend handshake
+
+In production, keep `/create` and `/write` on your backend and supply an initializer function that performs the [Channel Handshake](#integration).
 
 #### 1. Define your Message Payload
 
-First, define the struct that represents the messages you expect to receive.
+Define the struct that represents the JSON `body` of events you expect to receive:
 
 ```rust
 use serde::Deserialize;
@@ -38,22 +119,22 @@ struct ChatMessage {
 
 #### 2. Initialize the Client
 
-Create a client instance pointing to your Megaphone server's **read** endpoint.
+Point `MegaphoneClient::new` at your broker's **`/read` endpoint** (unlike the JavaScript client, the Rust client appends `/{consumer_address}` directly to the URL you provide):
 
 ```rust
 use megaphone::client::MegaphoneClient;
 
-// Include /read. The client appends the consumer address.
-// buffer: Size of the deduplication buffer (prevents duplicate processing on reconnect)
-let mut client = MegaphoneClient::new("http://localhost:3000/read", 100);
+// Include /read. The client appends /{consumer_address}.
+// buf_len: deduplication buffer size (0 disables deduplication).
+let mut client = MegaphoneClient::new("http://127.0.0.1:3000/read", 100);
 ```
 
 #### 3. Create a Stream (The Handshake)
 
-Provide a function that calls your application backend and returns the address to read from:
-1.  Receives the current consumer address if one is available.
-2.  Calls your backend to join a room/topic.
-3.  Returns a `StreamSpec` containing the consumer address and the stream IDs you want to receive.
+Provide an async function that:
+1. Receives `Option<String>` containing the active consumer address if the client is already reading a channel.
+2. Calls your backend to join a room or topic.
+3. Returns a `StreamSpec` containing the consumer address and the stream IDs to listen to on that channel.
 
 ```rust
 use megaphone::client::model::StreamSpec;
@@ -64,22 +145,19 @@ struct ChannelDetails {
     consumer_address: String,
 }
 
-// This function mimics your backend API call
 async fn join_chat_room(current_channel: Option<String>) -> anyhow::Result<StreamSpec> {
     let client = reqwest::Client::new();
-    
-    // Forward an active consumer address using your application’s handshake header.
+
+    // Forward an active consumer address using your application's handshake header.
     let mut req = client.post("http://my-backend-api/chat/join");
     if let Some(channel) = current_channel {
         req = req.header("use-channel", channel);
     }
-    
+
     let res = req.send().await?.error_for_status()?.json::<ChannelDetails>().await?;
-    
+
     Ok(StreamSpec {
-        // The consumer address returned by your backend
         channel: res.consumer_address,
-        // The specific topics/stream IDs you want to listen to on this channel
         streams: vec![String::from("main-chat"), String::from("alerts")],
     })
 }
@@ -87,14 +165,14 @@ async fn join_chat_room(current_channel: Option<String>) -> anyhow::Result<Strea
 
 #### 4. Consume the Stream
 
-Use `new_unbounded_stream` to start receiving messages.
+Use `new_unbounded_stream` to receive deserialized messages:
 
 ```rust
 use futures::StreamExt;
 
-// ... inside your async main function
-
-let mut stream = client.new_unbounded_stream::<_, _, _, ChatMessage>(join_chat_room).await?;
+let mut stream = client
+    .new_unbounded_stream::<_, _, _, ChatMessage>(join_chat_room)
+    .await?;
 
 println!("Connected to chat!");
 
@@ -108,7 +186,7 @@ while let Some(msg_result) = stream.next().await {
 
 ### Advanced: Delayed Response
 
-Sometimes you only want to wait for a single response (e.g., waiting for a long-running job to finish). `delayed_response` is a helper for this "Command-Query" pattern.
+When you only need a single response (for example waiting for a background job to finish), use `delayed_response`:
 
 ```rust
 let response: JobResult = client.delayed_response(wait_for_job_completion).await?;
@@ -116,5 +194,5 @@ println!("Job finished: {:?}", response);
 ```
 
 <Callout title="After a read stops">
-The client joins NDJSON lines split across HTTP frames and opens another read when a poll ends normally. Transport failures and HTTP `409`, `429` and `5xx` responses are retried up to three consecutive times with exponential backoff. HTTP `404` and other terminal failures close the channel's streams. To recover an expired channel, run your channel handshake again. Dropping the last subscription cancels the active request. A deduplication buffer size of zero disables deduplication.
+  The client joins NDJSON lines split across HTTP frames and opens another read when a poll ends normally. Transport failures and HTTP `409`, `429`, and `5xx` responses are retried up to three consecutive times with exponential backoff (`250` ms, `500` ms, `1000` ms). HTTP `404` and other terminal failures close the channel's streams. To recover an expired channel, run your channel handshake again and reload state from your backend (see [Troubleshooting](#troubleshooting)). Dropping the last subscription cancels the active HTTP request. A deduplication buffer size of `0` disables deduplication.
 </Callout>

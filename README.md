@@ -1,93 +1,43 @@
+[![Megaphone](https://dghilardi.github.io/megaphone-website/brand/v1/readme.png)](https://dghilardi.github.io/megaphone-website/)
+
 # Megaphone Website
 
-The official landing page for **Megaphone**, a real-time connectivity layer designed to simplify event-driven communication between microservices and frontend clients.
+The website and integration guides for [Megaphone](https://github.com/dghilardi/megaphone), a self-hosted HTTP broker that streams backend events to clients over short-lived channels.
 
-[![Built with React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
-[![Built with Vite](https://img.shields.io/badge/Vite-8-purple.svg)](https://vitejs.dev/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC.svg)](https://tailwindcss.com/)
+[Website](https://dghilardi.github.io/megaphone-website/) · [First event](https://dghilardi.github.io/megaphone-website/docs/#quickstart) · [HTTP API](https://dghilardi.github.io/megaphone-website/docs/#api-endpoints) · [Chat demo](https://github.com/dghilardi/megaphone-demo)
 
----
+## Run locally
 
-## 📣 What is Megaphone?
+Use Node.js 24 and npm. From the repository root, run
 
-Megaphone abstracts the complexity of long-polling and streaming. It allows developers to build resilient, event-driven architectures without having to manage persistent connections within their business logic.
-
-Megaphone streams events from backend services to frontend clients over HTTP. Its in-memory channels buffer recent events and expire after inactivity.
-
-## ✨ Key Features
-
-- **Smart Buffering**: Short-lived, in-memory buffering for recent events.
-- **Protocol Agnostic**: Standard HTTP streaming support, designed for extensibility.
-- **Kubernetes Native**: Easy deployment with a dedicated Operator and standard K8s CRDs.
-- **Developer First**: Ready-to-use clients for Rust and TypeScript with clean, typed APIs.
-
-## 🛠 Tech Stack
-
-- **Framework**: [React 19](https://react.dev/)
-- **Build Tool**: [Vite](https://vitejs.dev/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Icons**: [Lucide React](https://lucide.dev/)
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js (Latest LTS recommended)
-- npm or yarn
-
-### Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/dghilardi/megaphone-website.git
-   cd megaphone-website
-   ```
-
-2. Install dependencies:
-   ```bash
-   npm ci
-   ```
-
-3. Start the development server:
-   ```bash
-   npm run dev
-   ```
-
-4. Build for production:
-   ```bash
-   npm run build
-   ```
-
-## 📂 Project Structure
-
-```text
-src/
-├── components/        # Shared navigation, footer, and documentation components
-├── pages/             # Landing page and documentation
-├── App.tsx            # Shared site layout
-├── entry-server.tsx  # Build-time page rendering
-└── index.css          # Global styles and Tailwind imports
+```sh
+npm ci
+npm run dev
 ```
 
-The build writes static HTML for the landing page and documentation to `dist/`. Use `npm run preview` to check the output under `/megaphone-website/`, the GitHub Pages base path.
+Open the URL Vite prints, including the `/megaphone-website/` base path.
 
-## 🏗 How It Works
+## Update the guides
 
-Megaphone uses a simple **Producer-Consumer** model:
+Edit the MDX files in [src/docs](src/docs). Keep published section IDs stable. Package READMEs and registry pages link directly to them. Test snippets against the published broker and clients.
 
-1. **Create a Channel**: Dynamically generate read/write addresses.
-2. **Publish Events**: Microservices POST data to the producer address.
-3. **Stream to Client**: Frontend clients connect to the consumer address and receive a real-time stream.
+Before submitting changes, check the production HTML as well as the development site.
 
-## 🌐 Ecosystem
+```sh
+npm run lint
+npm run build
+node scripts/check-links.mjs
+npm run preview
+```
 
-Megaphone is more than just a landing page. It's a complete ecosystem:
+The build prerenders the React pages to `dist/`. The [Pages workflow](.github/workflows/deploy.yml) deploys that directory on pushes to `main`.
 
-- **[Megaphone Server](https://github.com/dghilardi/megaphone)**: The core Rust reverse proxy and streaming server.
-- **[Megaphone JS](https://github.com/dghilardi/megaphone-js)**: TypeScript client for browser and Node.js.
-- **[Megaphone Operator](https://github.com/dghilardi/megaphone-operator)**: Kubernetes Operator for managing deployments.
-- **[Megaphone Client](https://github.com/dghilardi/megaphone-client)**: Rust client library for backend services.
+## Shared artwork
 
----
+Use the [icon](public/brand/v1/icon.svg) or one of the wordmarks for [light](public/brand/v1/on-light.svg) and [dark](public/brand/v1/on-dark.svg) backgrounds. The lettering uses [Manrope](public/fonts/manrope-OFL.txt).
 
-Built with ❤️ by the Megaphone team.
+For package READMEs, use the self-contained PNG on its own dark background. Keep this absolute URL available for previously published versions.
+
+```md
+[![Megaphone](https://dghilardi.github.io/megaphone-website/brand/v1/readme.png)](https://dghilardi.github.io/megaphone-website/)
+```

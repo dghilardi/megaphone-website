@@ -1,0 +1,104 @@
+import { Callout } from "../components/docs/DocComponents";
+
+## Troubleshooting
+
+Use this guide to diagnose the most common issues when reading, writing, or proxying Megaphone channels. Check the HTTP status first. Broker errors usually include a JSON code and message. A proxy or JSON parser may return a different body.
+
+### `404 NOT_FOUND` on read or write
+
+The broker receiving the request has no active channel matching that address.
+
+**Common causes**
+- **Channel expired:** On a standalone broker, a channel is eligible for cleanup after ~60 seconds without a read (the cleaner runs every 10 seconds). Writes do not extend a channel's lifetime.
+- **Broker restarted:** Channels live in memory only. A standalone restart drops every channel and buffered event.
+- **Routed to the wrong broker:** In a multi-broker deployment, `GET /read/{consumerAddress}`, `POST /write/{producerAddress}/{streamId}`, `POST /write-batch`, and `POST /channelsExists` must reach the broker that owns the agent prefix before the first `.` in the address.
+- **Malformed or truncated address:** The address was altered, truncated, or URL-encoded inconsistently.
+
+**How to fix**
+- Check that your proxy routes by the exact agent prefix (see [Architecture](#architecture)) and preserves the full path verbatim.
+- Verify the broker has not restarted recently and check `megaphone_channel_disposed` and `megaphone_messages_unroutable` on `/metrics`.
+- In clients, treat `404` as terminal: both the [JavaScript Client](#sdk-js) and [Rust Client](#sdk-rust) intentionally stop polling on `404` without retrying. Catch the stream error or closure, re-run your backend [handshake](#integration) to obtain a new channel, and reload the latest application state from your backend.
+
+### `409 BUSY` on `GET /read/{consumerAddress}`
+
+Megaphone allows only **one active read per channel**. A `409 BUSY` response means another request is already holding the channel's reader lock.
+
+**Common causes**
+- **Shared channel across tabs or devices:** Two browser tabs, windows, or processes received the same `consumerAddress`.
+- **Missing cleanup on unmount:** In frameworks like React (especially under StrictMode in development), an effect creates a subscription twice without unsubscribing the first one on cleanup.
+- **Multiple pollers on one channel:** Your code created a second `MegaphonePoller` or `MegaphoneClient` for the same channel instead of reusing the existing instance with additional `streamIds`.
+- **Brief overlap after an abrupt disconnect:** A client dropped off the network and reconnected before the broker noticed the previous socket closed.
+
+**How to fix**
+- Allocate a separate channel for each independent reader (each tab, device, or worker).
+- Always unsubscribe (`subscription.unsubscribe()` in JavaScript) or drop the stream (in Rust) during component unmount or shutdown so the SDK aborts the active HTTP request.
+- Reuse a single poller/client instance when subscribing to multiple logical streams on the same channel.
+- Both SDKs automatically retry `409` up to 3 times with exponential backoff (250 ms, 500 ms, 1000 ms), which usually absorbs brief socket-teardown overlaps. Persistent `409` errors after retries almost always mean a second active reader is still polling that address.
+
+### Events arrive in batches or only after 20 seconds (Proxy buffering)
+
+If events are not visible until the poll closes after `MEGAPHONE_POLL_DURATION_MILLIS` (default 20 seconds), or arrive in delayed bursts, an intermediary is buffering the `application/x-ndjson` response.
+
+**Common causes**
+- Reverse proxy response buffering (for example Nginx `proxy_buffering`, which defaults to `on`).
+- Compression middleware (`gzip` / `brotli`) buffering small JSON lines until a minimum chunk size is reached.
+- A CDN, WAF, or API gateway that waits for the upstream response body to complete before forwarding it.
+- Proxy idle/read timeout set lower than `MEGAPHONE_POLL_DURATION_MILLIS`, causing premature `504 Gateway Timeout` responses on idle polls.
+
+**How to fix**
+- Disable buffering, caching, and compression on the `/read/` location, and set the read timeout higher than `MEGAPHONE_POLL_DURATION_MILLIS`:
+
+```nginx
+location /read/ {
+    proxy_buffering off;
+    proxy_cache off;
+    gzip off;
+    proxy_http_version 1.1;
+    proxy_read_timeout 30s;
+    proxy_pass http://megaphone:3000;
+}
+```
+
+- Verify end-to-end streaming directly with `curl -fsSN` (`-N` disables `curl`'s own output buffering) through your proxy:
+
+```bash
+curl -fsSN https://your-app.example.com/read/CONSUMER_ADDRESS
+```
+
+While that command is waiting, post an event from a second terminal. The NDJSON line should appear immediately—well before the 20-second poll finishes.
+
+<Callout title="Check every hop">
+  In Kubernetes or cloud environments, buffering can happen at an Ingress controller, load balancer, service mesh, or CDN—not only in Nginx. Test directly against the broker first, then add each proxy hop one at a time.
+</Callout>
+
+### Other common errors
+
+#### `500 INTERNAL_SERVER_ERROR` on `POST /create` right after startup
+A newly started `MASTER` agent waits `MEGAPHONE_AGENT_WARMUP_SECS` (default `60` seconds) before accepting channel creation. If no warmed-up agent is available, `POST /create` returns `500` (`No virtual agent with master status was found`).
+- For local development or independent brokers without warmup coordination, set `MEGAPHONE_AGENT_WARMUP_SECS=0`.
+- When warmup is intentionally enabled, retry `POST /create` from your backend with backoff until an agent finishes warming up.
+
+#### `403 FORBIDDEN` on a write
+The request used a `consumerAddress` while `MEGAPHONE_ALLOW_CONSUMER_WRITE=false`. A single write returns HTTP 403. A batch can return HTTP 201 with `FORBIDDEN` in the corresponding failure entry.
+- Update your backend to store and write using the `producerAddress` returned by `POST /create`.
+- During migration, monitor `megaphone_consumer_address_writes` on `/metrics` before turning consumer writes off.
+
+#### `400 BAD_REQUEST` on write after a broker restart
+A standalone broker loses its in-memory state on restart. A producer address from a previous run can then return `400 BAD_REQUEST`.
+- Recreate channels through your backend handshake.
+- Also check for malformed addresses or unsupported `protocols` values on `POST /create`.
+
+#### `503 TIMEOUT` on write (or `SKIPPED` in `POST /write-batch`)
+The channel's in-memory buffer holds 100 events. On a standalone broker, a write to a full queue waits up to 10 seconds for a reader to drain space before returning `503 TIMEOUT`. In a batch write, subsequent messages for that same channel are reported as `SKIPPED`.
+- Confirm a reader is actively polling the channel.
+- Reduce burst rate or batch high-frequency updates (such as token streams).
+- When retrying a `POST /write-batch` response, retry only the failed and skipped `(channel, index)` pairs in order so you do not duplicate events that already succeeded.
+
+#### Browser CORS errors on `/read/`
+Megaphone does not send CORS headers.
+- Prefer serving `/read/` from the same origin as your frontend via a reverse proxy (see the [Nginx routing example](#architecture) and [Use Cases](#use-cases)).
+- If the broker must live on a different origin, add explicit `Access-Control-Allow-Origin` and preflight handling at your gateway.
+
+#### Broker exits on startup (`Error loading configuration` or socket permission error)
+- **`MEGAPHONE_AGENT` missing or invalid:** `MEGAPHONE_AGENT` is required and may only contain letters, digits, hyphens, and underscores (`^[A-Za-z0-9_\-]+$`, no dots).
+- **Management socket permission denied:** Outside Docker, the default `MEGAPHONE_MNG_SOCKET_PATH` (`/run/megaphone.sock`) usually requires root permissions. Set `MEGAPHONE_MNG_SOCKET_PATH=/tmp/megaphone.sock` (see [Configuration](#configuration)).

@@ -1,0 +1,76 @@
+import { Callout } from "../components/docs/DocComponents";
+
+## Use Cases
+
+Megaphone fits updates that happen after an HTTP request has already returned—without adding WebSocket connection management to your backend services.
+
+<Callout title="Design limits to keep in mind">
+  Each channel supports one active reader, can multiplex multiple logical streams (`streamId`), buffers up to 100 events in memory, and has no replay or acknowledgement API. Keep authoritative state (job status, notification history, chat logs, transcripts) in your application database, reload it on reconnect, and use Megaphone for live delivery.
+</Callout>
+
+### Background job progress
+
+A worker processes an export, video transcode, or import and posts incremental progress events to Megaphone while the browser displays a progress bar.
+
+1. The client submits the job and calls your backend handshake (for example `POST /jobs/7/subscribe`).
+2. Your backend checks authorization, calls `POST /create` on Megaphone, stores `producerAddress` alongside job `7`, and returns `{ consumerAddress, reuseId, currentPercent }`.
+3. The client renders `currentPercent` immediately and subscribes to stream `progress` with `MegaphonePoller`.
+4. As the worker runs, it sends plain HTTP `POST` requests to `/write/{producerAddress}/progress`:
+
+```json
+{"percent": 42, "stage": "encoding"}
+```
+
+5. When the job finishes, the worker saves the final result in your database and posts `{"percent": 100, "done": true}`. If the browser tab disconnects or the channel expires, the client re-runs the handshake, fetches the latest persisted percentage, and opens a fresh channel.
+
+Try this flow locally in [Quick Start](#quickstart), [Node.js Example](#node), or the [Rust Client](#sdk-rust) example.
+
+### User notifications and live feeds
+
+One connected browser tab can receive several categories of updates—such as `notifications`, `billing`, and `job-7`—over a single Megaphone channel.
+
+- **Single reader, multiple streams:** Reuse the same `MegaphonePoller` (or `MegaphoneClient`) instance across components. In JavaScript, pass the `reuseId` back to your backend on additional subscriptions so the backend attaches the new topic to the existing `producerAddress` instead of creating a second channel.
+- **One channel per tab or device:** Give every open browser tab or signed-in device its own channel so readers never collide with `409 BUSY`. When a notification arrives for a user, fan it out to all of that user's active channels using [`POST /write-batch`](#write-batch).
+
+### Streaming AI responses
+
+Long-running model generations can stream tokens or structured chunks to the UI without holding open a dedicated proxy connection to your inference worker.
+
+1. The client submits a prompt to your backend, which persists the turn, creates (or reuses) a channel, enqueues the generation task, and returns the `consumerAddress`.
+2. The worker streams chunks to `POST /write/{producerAddress}/reply`:
+
+```json
+{"messageId": "msg_91", "delta": "Megaphone streams ", "done": false}
+```
+
+3. When generation ends, the worker saves the full reply to your database and emits a final event with `"done": true` (or an error payload).
+4. Keep chunk bursts within the 100-event buffer (for example by batching small tokens every 50–100 ms) so slow readers do not trigger `503 TIMEOUT`. If a client reloads mid-generation, fetch the saved partial or completed text from your backend and re-subscribe.
+
+### Multi-user chat and the official demo
+
+In a multi-user room, every connected participant owns a separate channel, and the backend broadcasts each new message to every channel in the room with [`POST /write-batch`](#write-batch):
+
+- **Join:** The client posts to your backend (`POST /room/:room`). The backend calls `POST /create`, stores `{ consumerAddress, producerAddress, agentName }` in the room's member list, and returns the consumer address and agent name. The demo calls the address `channelUuid`.
+- **Broadcast:** When someone posts a message, the backend groups the room's `producerAddress` values by agent prefix (`agentName`) and sends one `POST /write-batch` per broker.
+- **Cleanup:** Read the `failures` array from each batch response and remove expired or unroutable channels from the room list.
+
+The official [**megaphone-demo**](https://github.com/dghilardi/megaphone-demo) repository implements this complete stack with Megaphone `0.11.4`, a Deno backend, a React frontend using `megaphone-client`, and an Nginx reverse proxy with buffering disabled.
+
+#### Run the chat demo locally
+
+```bash
+git clone https://github.com/dghilardi/megaphone-demo.git
+cd megaphone-demo/docker
+docker compose up --build
+```
+
+Open `http://localhost:3080` in two browser tabs to test real-time delivery across separate channels.
+
+To run the automated end-to-end streaming check (requires Node.js 24 and Docker Compose 2.24.4+), run from the `megaphone-demo` repository root:
+
+```bash
+npm ci --prefix react-vite-demo
+./scripts/smoke.sh
+```
+
+See [Integration Pattern](#integration) for the full handshake flow and [Architecture](#architecture) for multi-broker routing.

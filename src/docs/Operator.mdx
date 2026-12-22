@@ -2,10 +2,10 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## Kubernetes Operator
 
-The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces or removes a pod, for example after a spec change or a scale-down, it tries to move virtual agents with open channels to other available brokers. A pod that fails unexpectedly loses its channels.
+The [Megaphone operator](https://github.com/dghilardi/megaphone-operator) (also published on [crates.io](https://crates.io/crates/megaphone-operator), MIT licensed) manages a broker cluster from a `Megaphone` custom resource. It creates the broker pods and the services used to route requests to them. When it replaces or removes a pod, for example after a spec change or a scale-down, it tries to move virtual agents with open channels to other available brokers over gRPC sync. A pod that fails unexpectedly still loses its in-memory channels.
 
 <Callout title="Experimental">
-The operator repository provides the CRD and an example resource. It does not include a Deployment or RBAC manifests for running the operator in a cluster. Use it only after testing it in your environment.
+  The operator is experimental. Its repository provides the CRD and an example resource, but it does not include a Deployment or RBAC manifests for running the operator in a cluster. Use it only after testing it in your environment; for simpler production setups, consider the independent broker StatefulSet in [Architecture](#architecture).
 </Callout>
 
 ### Install the CRD
@@ -17,13 +17,13 @@ kubectl wait --for=condition=Established --timeout=60s crd/megaphones.d71.dev
 
 ### Run the operator
 
-The operator uses the current kubeconfig, or the service account when it runs in a pod. To try it from a checkout of the repository, run it in its own terminal, because it stays in the foreground:
+The operator uses your current kubeconfig, or the pod's service account when running inside a cluster. To try it from a checkout of the repository, run it in its own terminal because it stays in the foreground:
 
 ```bash
 RUST_LOG=info cargo run --release --bin megaphone-operator
 ```
 
-The image is published as `dghila/megaphone-operator`. It watches `Megaphone` resources and pods in all namespaces, so grant these permissions cluster-wide, for example with a ClusterRole:
+The container image is published as `dghila/megaphone-operator`. It watches `Megaphone` resources and pods across all namespaces, so grant these permissions cluster-wide (for example with a `ClusterRole`):
 
 | API group | Resource | Verbs |
 | --- | --- | --- |
@@ -59,8 +59,8 @@ spec:
 | Field | Description |
 | --- | --- |
 | `replicas` | The number of broker pods. |
-| `image` | The broker image. The operator runs `/app/megactl` inside it. Use a broker version you have tested with the operator. |
-| `virtualAgentsPerNode` | The number of virtual agents each pod starts with. At least 1. |
+| `image` | The broker image. The operator runs `/app/megactl` inside it via `pods/exec`. Pin a broker version you have tested with the operator (such as `dghila/megaphone:0.11.4`). |
+| `virtualAgentsPerNode` | The number of virtual agents each pod starts with. Must be at least `1`. |
 | `resources` | Optional CPU and memory requests and limits for the broker container. |
 
 ### Created resources
@@ -70,8 +70,8 @@ For a resource named `<name>`, the operator creates:
 | Resource | Purpose |
 | --- | --- |
 | Pods `mgp-<name>-<id>` | The brokers. `<id>` is a random number. |
-| Service `svc-<name>` (port 3000) | Creates channels. It selects pods that accept new channels. |
-| Services `svc-<name>-<agent>-read` and `svc-<name>-<agent>-write` (port 3000) | Reads and writes for one virtual agent. |
-| Service `mgp-<name>-<id>` (port 3001) | Sync traffic between brokers. Do not expose it to clients. |
+| Service `svc-<name>` (port `3000`) | Accepts `POST /create` requests. Selects pods that accept new channels. |
+| Services `svc-<name>-<agent>-read` and `svc-<name>-<agent>-write` (port `3000`) | Routes reads and writes for one virtual agent. |
+| Service `mgp-<name>-<id>` (port `3001`) | Internal gRPC sync traffic between brokers. Do not expose it to clients. |
 
-Channel addresses start with the agent name. Route each read and write to the matching agent service, as described in [Architecture](#architecture).
+Channel addresses start with the virtual agent name. Route each read and write to the matching agent service as described in [Architecture](#architecture), disable proxy buffering on `/read/` (see [Troubleshooting](#troubleshooting)), and review broker defaults in [Configuration](#configuration).

@@ -2,7 +2,9 @@ import { Callout } from "../components/docs/DocComponents";
 
 ## JavaScript Client
 
-The `megaphone-client` (npm package) provides a TypeScript-ready client for browser and Node.js environments. It leverages `RxJS` for powerful stream manipulation.
+The [`megaphone-client`](https://www.npmjs.com/package/megaphone-client) npm package provides a TypeScript-ready client for browser and Node.js environments. It turns Megaphone's streamed HTTP long polls into RxJS Observables, joins split NDJSON lines, deduplicates recent event IDs, and manages reconnections.
+
+Want a complete single-file script first? Start with the [Node.js Example](#node).
 
 ### Installation
 
@@ -12,85 +14,96 @@ npm install megaphone-client rxjs
 
 ### Usage
 
-The `MegaphonePoller` class manages the connection. Like the Rust client, it uses a factory function to handle the "Channel Handshake" with your backend.
+The `MegaphonePoller` class manages reading a channel. Like the Rust client, it uses a factory function to run the [Channel Handshake](#integration) with your backend.
 
 #### 1. Initialize the Poller
+
+Pass the broker base URL (without `/read`—the SDK appends `/read/{consumerAddress}` automatically) and the event-ID deduplication buffer size (`0` disables deduplication):
 
 ```typescript
 import { MegaphonePoller } from 'megaphone-client';
 
-// baseUrl: The base URL of the megaphone server
-// bufferSize: Deduplication buffer size
-const poller = new MegaphonePoller('http://localhost:3000', 100);
+// In a browser behind a same-origin proxy, use window.location.origin
+const poller = new MegaphonePoller(window.location.origin, 100);
 ```
+
+The broker does not send CORS headers. Serve `/read/` through a same-origin reverse proxy with response buffering disabled (see [Architecture](#architecture) and [Troubleshooting](#troubleshooting)).
 
 #### 2. Define the Handshake Factory
 
-The SDK calls the factory when you create a subscription. When the factory returns a channel address, it must provide both the consumer address and a string in the `producer` field. The SDK passes that string back to the factory when you add a subscription while the reader is active. For a read-only browser, return an application-defined identifier in that field and keep Megaphone’s actual producer address on the backend. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
+The SDK calls the factory when you create a subscription. When the factory returns a `channelAddress`, it must provide both `consumer` and a string in the `producer` field. The SDK passes that `producer` string back into the factory when you add another subscription while the reader is active.
 
-Subscribe to the first stream before creating additional subscriptions on the same poller. When the SDK supplies a reuse ID, return the same consumer address, or omit `channelAddress`, because the reader stays on that channel. Each poller reads one channel at a time: a subscription with a different consumer address receives an error. Use a separate poller to read another channel in parallel.
+For a read-only browser, return an **application-defined reuse identifier** in the `producer` field and keep Megaphone's real `producerAddress` on your backend. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` on the broker.
+
+Subscribe to the first stream before creating additional subscriptions on the same poller. When the SDK supplies a reuse ID, return the same `consumer` address, or omit `channelAddress`, because the reader stays on that channel. Each `MegaphonePoller` reads one channel at a time: a subscription returning a different `consumer` address fails with an error. Create a separate `MegaphonePoller` to read another channel in parallel.
 
 ```typescript
-// Define your message type
-interface ChatMessage {
-    user: string;
-    text: string;
+interface ProgressUpdate {
+    percent: number;
+    stage?: string;
 }
 
-// The factory function
-const chatRoomFactory = async (currentReuseId?: string) => {
+const jobProgressFactory = async (currentReuseId?: string) => {
     const headers: Record<string, string> = {};
-    
+
     // When another subscription is active, ask the backend to reuse its channel.
     if (currentReuseId) {
         headers['use-channel'] = currentReuseId;
     }
 
-    const response = await fetch('http://my-backend-api/chat/join', {
+    const response = await fetch('/api/jobs/7/subscribe', {
         method: 'POST',
-        headers
+        headers,
     });
-    
-    if (!response.ok) throw new Error(`Could not join chat: ${response.status}`);
+
+    if (!response.ok) throw new Error(`Could not subscribe: ${response.status}`);
     const data = await response.json();
 
     return {
         channelAddress: {
             consumer: data.consumerAddress, // The address to read from
-            producer: data.reuseId // An application-defined ID for the next handshake
+            producer: data.reuseId,         // An app-defined ID for the next handshake
         },
-        streamIds: ['main-chat'] // Topics to subscribe to
+        streamIds: ['progress'],            // Logical stream IDs to listen to
     };
 };
 ```
 
 #### 3. Subscribe to the Stream
 
-`newUnboundedStream` returns an RxJS `Observable`.
+`newUnboundedStream<T>` returns an RxJS `Observable<Chunk<T>>`, where each chunk has the shape `{ sid: string; eid: string; ts: string; body: T }`:
 
 ```typescript
-const stream$ = await poller.newUnboundedStream<ChatMessage>(chatRoomFactory);
+const stream$ = await poller.newUnboundedStream<ProgressUpdate>(jobProgressFactory);
 
 const subscription = stream$.subscribe({
     next: (chunk) => {
-        // chunk.body contains your data
-        console.log(`[${chunk.ts}] ${chunk.body.user}: ${chunk.body.text}`);
+        console.log(`[${chunk.ts}] ${chunk.sid}: ${chunk.body.percent}%`);
     },
     error: (err) => console.error('Stream error:', err),
-    complete: () => console.log('Stream closed')
+    complete: () => console.log('Stream closed'),
 });
 
-// To stop listening:
+// Always unsubscribe when leaving a view or unmounting a component:
 // subscription.unsubscribe();
 ```
 
+Unsubscribing the last active listener aborts the in-flight `fetch` request cleanly. Failing to unsubscribe on component unmount (for example in React effects) can leave an old poll running and trigger `409 BUSY` on the next mount.
+
 ### Recover from a failed read
 
-The SDK joins NDJSON lines split across reads and opens a new poll after the current response ends normally. Transport failures and HTTP `409`, `429` and `5xx` responses are retried up to three consecutive times with exponential backoff. HTTP `404` and other terminal failures end the current subscriptions with an error and clear the reuse identifier. Call `newUnboundedStream(factory)` again with backoff so the factory negotiates a channel. Retrying an existing Observable keeps the address its factory returned. If the factory omitted `channelAddress`, retrying fails after the reader closes, so run the handshake again. Unsubscribing the last listener aborts the active request.
+The SDK joins NDJSON lines split across HTTP chunks and opens a new poll after the current response ends normally. Transport failures and HTTP `409`, `429`, and `5xx` responses are retried up to three consecutive times with exponential backoff (`250` ms, `500` ms, `1000` ms).
 
-### Wait for a single response
+HTTP `404` and other terminal failures end all active subscriptions with an error and clear the reader state (including the reuse identifier). To recover:
 
-Use `newDelayedResponse` for one event, such as a job result. The Observable completes after one event from each requested stream. Use RxJS `firstValueFrom` to resolve when the event arrives and unsubscribe. The timeout keeps the application from waiting indefinitely.
+1. Call `newUnboundedStream(factory)` again with backoff so your factory runs a fresh handshake with your backend.
+2. Reload authoritative application state from your backend (since Megaphone has no replay API).
+
+Retrying an existing `Observable` keeps the address its factory originally returned. If the factory omitted `channelAddress`, retrying fails after the reader closes, so always re-run the handshake.
+
+### Wait for a single response or custom completion
+
+Use `newDelayedResponse<T>` when waiting for one event per requested stream (such as a job completion event). The Observable completes automatically once one matching event has been delivered for each stream ID in `streamIds`. Pair it with RxJS `firstValueFrom` and `timeout` so the caller does not wait indefinitely:
 
 ```typescript
 import { firstValueFrom, timeout } from 'rxjs';
@@ -100,6 +113,8 @@ const result = await firstValueFrom(jobStream$.pipe(timeout({ first: 60000 })));
 console.log('Job complete:', result.body);
 ```
 
+For custom completion rules (for example completing when `chunk.body.done === true`), use `poller.newStream<T>(factory, (streamId, chunk) => !chunk.body.done)`. Returning `false` from the finalizer stops delivering that stream and completes the Observable once no streams remain on that subscriber.
+
 <Callout title="RxJS Dependency">
-This library relies on `RxJS`. If you are not familiar with Observables, think of them as event listeners that you can `.subscribe()` to. The `chunk` object contains metadata like timestamp (`ts`) and stream ID (`sid`) alongside your `body`.
+  This library relies on `RxJS`. If you are not familiar with Observables, think of them as cancellable event streams that you can `.subscribe()` to or convert to Promises with `firstValueFrom`. Each emitted `chunk` contains `sid` (stream ID), `eid` (event ID), `ts` (RFC 3339 timestamp), and your typed `body`.
 </Callout>

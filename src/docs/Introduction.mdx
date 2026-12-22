@@ -1,7 +1,17 @@
 # Introduction
 
-Megaphone is a self-hosted HTTP broker that delivers events from backend services to frontend clients. Your backend publishes JSON events, and the broker streams them to clients over short-lived channels.
+Megaphone is a self-hosted HTTP broker that streams backend events to clients over short-lived channels.
 
-<Callout title="Why Megaphone?">
-  It abstracts the complexity of handling long-running requests and server streaming. Instead of every microservice managing WebSocket connections, Megaphone handles the "last mile" delivery to clients, allowing services to simply POST events when they happen.
-</Callout>
+For example, a worker can send `{"percent": 42}` with an HTTP POST while it generates a report. Megaphone delivers the update to a waiting browser. The browser moves its progress bar while the worker continues processing.
+
+Your backend decides who can read the channel and stores the job status. Megaphone manages the client connection, streaming one line of JSON per event during each HTTP long poll.
+
+### Key design boundaries
+
+Understand these properties before choosing a deployment topology:
+
+- **One active reader per channel:** Give each connected client or browser tab its own channel. A single channel can multiplex multiple logical streams (`streamId`) over one connection.
+- **In-memory buffering, no replay:** Each channel buffers up to 100 recent events in memory and removes events as they are streamed. There is no replay or acknowledgement API.
+- **State stays on your backend:** Persist authoritative state (job progress, messages, notifications) in your application database. If a channel expires or a broker restarts, clients reload state from your backend and open a new channel.
+
+Start with [Quick Start](#quickstart) (`curl`) or [Node.js Example](#node), explore practical patterns in [Use Cases](#use-cases), or review routing and production requirements in [Architecture](#architecture).

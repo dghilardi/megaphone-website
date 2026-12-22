@@ -1,6 +1,10 @@
 ## Channels
 
-A channel is a short-lived, in-memory queue for one active reader. A backend publishes events to it, and the client drains them over an HTTP stream. Use a separate channel for each independently connected reader. Use [batch writes](#write-batch) to send the same events to several channels.
+A channel is a short-lived, in-memory queue for one active reader. A backend publishes events to it, and the client drains them over an HTTP stream. Use a separate channel for each independently connected reader (for example each browser tab or device). Use [batch writes](#write-batch) to send the same events to several channels at once.
+
+### Logical streams on one channel
+
+Every write targets a `streamId` (such as `progress`, `notifications`, or `main-chat`), which is delivered in the event's `sid` field. A single reader can multiplex multiple logical streams over one channel instead of opening extra connections.
 
 ### Read and write addresses
 
@@ -11,13 +15,13 @@ A channel is a short-lived, in-memory queue for one active reader. A backend pub
 | `consumerAddress` | Give it to the authorized client and use it in `GET /read/{consumerAddress}`. |
 | `producerAddress` | Keep it on your backend and use it in `POST /write/{producerAddress}/{streamId}` or a batch request. |
 
-Both addresses start with the agent name used for routing. The consumer address contains a random alphanumeric identifier and format information. It is not a UUID. Treat both addresses as sensitive because they travel in request paths. Consumer addresses can still be used to write by default for legacy clients. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` to enforce read-only access for those addresses.
+Both addresses start with the agent name used for routing. Pass them through unchanged. Treat both addresses as sensitive because they travel in request paths. Consumer addresses can still be used to write by default for legacy clients; set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` (see [Configuration](#configuration)) to enforce read-only access for those addresses.
 
 ### Buffering, expiry and reconnects
 
 - **One active read per channel.** Wait for the previous read to close before starting another. An overlapping read returns `409 BUSY`.
 - **Up to 100 queued events.** On a standalone broker, a write to a full queue waits up to 10 seconds for space, then returns `503 TIMEOUT`. The broker removes events from the queue as it streams them, before the client confirms receipt or processing. If the connection drops, those events are not redelivered. There is no replay or acknowledgement API.
-- **Expiry follows reads.** On a standalone broker, cleanup can remove a channel after about 60 seconds without a read. The timer starts at creation and is refreshed when a poll finishes normally. An active poll protects the channel from cleanup. Writing alone does not extend its lifetime.
-- **Reconnect after normal poll completion.** Reuse the same consumer address for the next poll. If a valid address returns `404 NOT_FOUND` from its owning broker, go through your backend to obtain a new channel and reload any state the client needs.
+- **Expiry follows reads.** On a standalone broker, cleanup runs every 10 seconds and can remove a channel after about 60 seconds without a read. The timer starts at creation and is refreshed when a poll finishes normally. An active poll protects the channel from cleanup. Writing alone does not extend its lifetime.
+- **Reconnect after normal poll completion.** Reuse the same `consumerAddress` for the next poll. If a valid address returns `404 NOT_FOUND` from its owning broker, go through your backend to obtain a new channel and reload any state the client needs.
 
-A standalone broker loses its channels and buffered events on restart. Store any state or events you need to recover in your application. See [production deployment](#production-deployment) for routing and restart considerations.
+A standalone broker loses its channels and buffered events on restart. Store any state or events you need to recover in your application. See [production deployment](#production-deployment) for routing and restart considerations, and [Troubleshooting](#troubleshooting) for diagnosing `404`, `409`, and `503` responses.

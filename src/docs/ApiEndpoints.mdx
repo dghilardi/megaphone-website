@@ -1,6 +1,6 @@
 ## HTTP API
 
-Use `Content-Type: application/json` for JSON request bodies. The [Quick Start](#quickstart) shows a complete local create, publish and read sequence. The example addresses below are abbreviated. Substitute the full values returned by your broker.
+Use `Content-Type: application/json` for JSON request bodies. The [Quick Start](#quickstart) shows a complete local create, publish and read sequence. The example addresses below are abbreviated; substitute the full values returned by your broker.
 
 ### `POST /create`
 
@@ -14,29 +14,29 @@ Creates a channel. An empty request is valid. You can optionally send `{"protoco
 }
 ```
 
-The response also contains the legacy `channelId` and `agentName` fields. Use the two address fields for new integrations.
+The response also contains the legacy `channelId` and `agentName` fields. Use `consumerAddress` and `producerAddress` for all new integrations.
 
 ### `POST /write/{producerAddress}/{streamId}`
 
-Queues one event for a channel. The stream ID is an application-defined label, for example `demo` or `job-progress`. Put your payload directly in the request body:
+Queues one event for a channel. The `streamId` is an application-defined label, for example `progress` or `main-chat`. Put your JSON payload directly in the request body:
 
 ```json
-{"status":"ready"}
+{"percent":42}
 ```
 
-On success, the broker returns `201 Created` and `{"status":"OK"}`. This confirms the broker accepted the write. It does not confirm that the client received or processed the event.
+On success, the broker returns `201 Created` and `{"status":"OK"}`. This confirms the broker accepted the write into the channel's in-memory queue. It does not confirm that the client received or processed the event.
 
 ### `GET /read/{consumerAddress}`
 
-Returns `200 OK` with `Content-Type: application/x-ndjson`. Each line contains a complete event:
+Returns `200 OK` with `Content-Type: application/x-ndjson`. Each newline-terminated line contains a complete event:
 
 ```json
-{"sid":"demo","eid":"EVENT_ID","ts":"2026-01-01T10:00:00Z","body":{"status":"ready"}}
+{"sid":"progress","eid":"EVENT_ID","ts":"2026-01-01T10:00:00Z","body":{"percent":42}}
 ```
 
-`sid` is the stream ID, `eid` is the broker-generated event ID, `ts` is an RFC 3339 timestamp, and `body` is the payload. Buffer incomplete lines when reading the response. HTTP chunks can contain part of a line or several lines.
+`sid` is the stream ID, `eid` is the broker-generated 23-character alphanumeric event ID, `ts` is an RFC 3339 UTC timestamp, and `body` is the payload. Buffer incomplete lines when reading the response because HTTP chunks can contain part of a line or several lines.
 
-A normal poll closes after the configured duration, 20 seconds by default, even if it delivered no events. Open the next poll on the same address once the previous one is closed. Use a short delay with backoff after network errors. See [Channels](#channels) for when to request a new address.
+A normal poll closes after `MEGAPHONE_POLL_DURATION_MILLIS` (`20` seconds by default), even if it delivered no events. Open the next poll on the same address once the previous one is closed. Use a short delay with backoff after network errors. See [Channels](#channels) for when to request a new address.
 
 <h3 id="write-batch"><code>POST /write-batch</code></h3>
 
@@ -46,7 +46,7 @@ Queues each message for every listed channel. Use the producer addresses and rou
 {
   "channels": ["main.PRODUCER_TOKEN"],
   "messages": [
-    {"streamId":"demo","body":{"status":"ready"}}
+    {"streamId":"progress","body":{"percent":42}}
   ]
 }
 ```
@@ -75,15 +75,19 @@ The broker returns `200 OK` and a boolean for each supplied address:
 
 The result does not reserve the channel or extend its lifetime.
 
+### `GET /metrics`
+
+Returns broker metrics in Prometheus text exposition format (`200 OK`). Keep this endpoint on an internal network and scrape each broker instance individually. See [Configuration](#configuration) for the full list of exposed metrics.
+
 ### Errors
 
-Broker errors include a JSON `code` and `message`. Request parsing errors may have a different format, so check the HTTP status first.
+Broker errors include a JSON `code` and `message`. Request parsing rejections or proxy errors may have a different format, so check the HTTP status first. See [Troubleshooting](#troubleshooting) for detailed diagnosis and fixes.
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
 | `400 BAD_REQUEST` | Malformed address, unsupported protocol, or a producer address that the broker can no longer decode after a standalone restart. | Check the request and its destination. If the broker restarted, renew the channel through your backend. |
-| `403 FORBIDDEN` | A write used a consumer address while consumer writes are disabled. | Send the write from your backend using the producer address. |
+| `403 FORBIDDEN` | A write used a consumer address while `MEGAPHONE_ALLOW_CONSUMER_WRITE=false`. | Send the write from your backend using `producerAddress`. |
 | `404 NOT_FOUND` | The channel is absent, expired, or hosted by another broker. | Check routing before obtaining a new channel through the backend. |
 | `409 BUSY` | The channel already has a read in progress. | Let that read finish or cancel it before starting another. |
 | `500 INTERNAL_SERVER_ERROR` | The broker encountered an internal error. Examples include channel creation during agent warmup or a write routed to a broker that does not know the address’s agent. | Check routing and broker logs. If a valid create request hits a warming broker, retry with backoff. |
-| `503 TIMEOUT` | The standalone queue did not free space before a write timed out. | A broker response with code `TIMEOUT` means this event was not queued. Retry with backoff. Check whether the reader is still polling if writes repeatedly time out. |
+| `503 TIMEOUT` | The standalone queue did not free space before a write timed out (`10` seconds). | A broker response with code `TIMEOUT` means this event was not queued. Retry with backoff. Check whether the reader is still polling if writes repeatedly time out. |

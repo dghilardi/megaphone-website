@@ -3,7 +3,7 @@ import HighlightedCode from "../components/docs/HighlightedCode";
 
 ## Quick Start
 
-Run Megaphone with Docker. This command binds port 3000 to your local machine.
+Run Megaphone with Docker. This command binds port `3000` to your local machine.
 
 <pre><HighlightedCode className="language-bash">{dockerCommand}</HighlightedCode></pre>
 
@@ -15,30 +15,27 @@ Create a channel in a second terminal:
 curl -fsS -X POST http://127.0.0.1:3000/create
 ```
 
-From the JSON response, copy the `producerAddress` and `consumerAddress`. Replace the placeholders below and run the two commands shortly after creating the channel.
+From the JSON response, copy `producerAddress` and `consumerAddress`. Replace the placeholders below and run both commands shortly after creating the channel (channels expire after ~60 seconds without a read).
+
+Publish a job progress update using the producer address:
 
 ```bash
 curl -fsS -X POST \
   -H 'Content-Type: application/json' \
-  -d '{"status":"ready"}' \
-  http://127.0.0.1:3000/write/PRODUCER_ADDRESS/demo
+  -d '{"percent":42}' \
+  http://127.0.0.1:3000/write/PRODUCER_ADDRESS/progress
 ```
+
+Read the buffered update using the consumer address (`-N` disables `curl` output buffering so events print immediately):
 
 ```bash
 curl -fsSN http://127.0.0.1:3000/read/CONSUMER_ADDRESS
 ```
 
-The reader prints a newline-delimited JSON event containing `"status":"ready"`. The HTTP request ends after the configured poll duration. In your app, use an SDK or reconnect to continue reading. Keep the producer address in your backend.
+The reader prints a newline-delimited JSON event on stream `"progress"` containing `"body":{"percent":42}`. The HTTP request stays open to stream further events and closes cleanly after the configured poll duration (`20` seconds by default). In your application, use an SDK or reconnect to continue reading, and always keep `producerAddress` on your backend.
 
-### Configuration
+### Next steps
 
-Megaphone is configured via environment variables. Use the prefix `MEGAPHONE_`.
-
-| Variable | Required | Default | Description |
-| :------- | :------- | :------ | :---------- |
-| `MEGAPHONE_AGENT` | **Yes** | - | The agent name. Use letters, digits, hyphens or underscores. Dots separate the parts of an address. |
-| `MEGAPHONE_AGENT_WARMUP_SECS` | No | `60` | Wait before a new agent accepts channel creation. The local example disables this delay. |
-| `MEGAPHONE_ALLOW_CONSUMER_WRITE` | No | `true` | Set to `false` to make consumer addresses read-only. |
-| `MEGAPHONE_ADDRESS` | No | `0.0.0.0:3000` | The HTTP server bind address. |
-| `MEGAPHONE_GRPC_ADDRESS` | No | `0.0.0.0:3001` | The gRPC server bind address (for sync). |
-| `MEGAPHONE_POLL_DURATION_MILLIS` | No | `20000` | Long-polling duration in milliseconds. |
+- Try the same job progress example in JavaScript with the [Node.js Example](#node), or in Rust with the [Rust Client](#sdk-rust) guide.
+- Review all broker environment variables, config files, and limits in [Configuration](#configuration).
+- See [Integration Pattern](#integration) and [Use Cases](#use-cases) to connect a browser and backend, or [Troubleshooting](#troubleshooting) if you hit errors.

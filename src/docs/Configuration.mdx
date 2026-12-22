@@ -1,0 +1,77 @@
+import { Callout } from "../components/docs/DocComponents";
+
+## Configuration
+
+Megaphone loads configuration from two sources at startup, in order of precedence:
+
+1. An optional local configuration file named `megaphone.*` in the working directory (for example `megaphone.toml`, `megaphone.yaml`, or `megaphone.json`).
+2. Environment variables with the `MEGAPHONE_` prefix (case-insensitive), which override values from the file.
+
+Log verbosity is controlled separately by the standard `RUST_LOG` environment variable (for example `RUST_LOG=info` or `RUST_LOG=debug`).
+
+### Broker settings
+
+| Environment variable | Config key | Required | Default | Description |
+| :------------------- | :--------- | :------- | :------ | :---------- |
+| `MEGAPHONE_AGENT` | `agent` | **Yes** | - | Virtual agent name or map of virtual agents. As a string, registers one `MASTER` agent. Names must match `^[A-Za-z0-9_\-]+$` (letters, digits, hyphens, or underscores; dots separate address segments). |
+| `MEGAPHONE_AGENT_WARMUP_SECS` | `agent_warmup_secs` | No | `60` | Seconds a new `MASTER` agent waits before accepting `POST /create` requests. Set to `0` for local development or independent brokers without warmup coordination. |
+| `MEGAPHONE_ALLOW_CONSUMER_WRITE` | `allow_consumer_write` | No | `true` | Deprecated. When `false`, writes using a `consumerAddress` are rejected with `403 FORBIDDEN`. Set to `false` for all new deployments so clients stay read-only. |
+| `MEGAPHONE_ADDRESS` | `address` | No | `0.0.0.0:3000` | Socket address (`IP:port`) for the HTTP API and `/metrics` endpoint. |
+| `MEGAPHONE_GRPC_ADDRESS` | `grpc_address` | No | `0.0.0.0:3001` | Socket address (`IP:port`) for the internal gRPC sync server used to migrate virtual agents between brokers. Do not expose to clients. |
+| `MEGAPHONE_MNG_SOCKET_PATH` | `mng_socket_path` | No | `/run/megaphone.sock` | Unix domain socket path for local management commands (`megactl`). When running outside Docker without root access, point this to a writable path such as `/tmp/megaphone.sock`. |
+| `MEGAPHONE_POLL_DURATION_MILLIS` | `poll_duration_millis` | No | `20000` | Maximum duration of each `GET /read/{consumerAddress}` long poll in milliseconds before the broker closes the response normally. |
+| *(config file only)* | `webhooks` | No | `{}` | Map of named webhooks triggered by broker lifecycle events. See the configuration file example below. |
+
+<Callout title="Nested settings require a config file">
+  Flat top-level keys map directly to `MEGAPHONE_*` environment variables. Structured settings—multiple virtual agents (`agent.virtual`) and `webhooks`—must be configured in a `megaphone.toml`, `megaphone.yaml`, or `megaphone.json` file.
+</Callout>
+
+### Configuration file example
+
+Place `megaphone.toml` in the broker's working directory (or mount it into `/app/megaphone.toml` in the container):
+
+```toml
+address = "0.0.0.0:3000"
+grpc_address = "0.0.0.0:3001"
+mng_socket_path = "/run/megaphone.sock"
+agent_warmup_secs = 0
+poll_duration_millis = 20000
+allow_consumer_write = false
+
+[agent.virtual]
+main = "MASTER"
+
+[webhooks.cleanup]
+hook = "on-channel-deleted"
+endpoint = "https://backend.internal/megaphone/channels-deleted"
+```
+
+- **`agent.virtual`**: Registers one or more named virtual agents, each with mode `"MASTER"` (accepts new channels after warmup) or `"REPLICA"` (receives piped channels over gRPC). Setting `agent = "main"` or `MEGAPHONE_AGENT=main` is shorthand for a single `MASTER` agent.
+- **`webhooks`**: Supports `hook = "on-channel-deleted"`. Every 10 seconds, the broker removes expired channels and sends an asynchronous `POST` request with JSON body `{"channels": ["..."]}` containing the full consumer addresses of deleted channels. Handle an empty array gracefully, as the broker fires the hook on each cleanup cycle.
+
+### Built-in broker limits
+
+The following standalone broker limits are fixed in `megaphone-broker` `0.11.4`:
+
+| Behavior | Value | Notes |
+| :------- | :---- | :---- |
+| Channel queue size | `100` events | In-memory buffer per channel. |
+| Standalone write timeout | `10` seconds | A write to a full queue waits up to 10 seconds for space before returning `503 TIMEOUT`. |
+| Channel inactivity expiry | `~60` seconds | Cleanup runs every 10 seconds and drops channels idle for more than 60 seconds since creation or last completed poll. An active read protects the channel; writes do not reset the timer. |
+
+### Prometheus metrics
+
+The broker exposes Prometheus metrics at `GET /metrics` on `MEGAPHONE_ADDRESS`. Keep this route internal and scrape each broker instance individually:
+
+| Metric | Type | Meaning |
+| :----- | :--- | :------ |
+| `megaphone_channel_created` | Counter | Total channels created on this broker. |
+| `megaphone_channel_disposed` | Counter | Total channels removed (expired or disposed). |
+| `megaphone_channel_duration` | Histogram (seconds) | Channel lifetime from creation to disposal. |
+| `megaphone_messages_received` | Counter | Events accepted into an existing channel. |
+| `megaphone_messages_read` | Counter | Events streamed to a reader. |
+| `megaphone_messages_unroutable` | Counter | Writes targeting a channel that does not exist on this broker. |
+| `megaphone_messages_lost` | Counter | Buffered events still unread when a channel was disposed or evicted during replication overflow. |
+| `megaphone_consumer_address_writes` | Counter | Allowed writes that used a `consumerAddress` while `allow_consumer_write` was `true`. Watch this drop to zero before disabling consumer writes. |
+
+See [Before deploying to production](#production-deployment) for reverse proxy timeouts and security hardening, or [Troubleshooting](#troubleshooting) when diagnosing configuration or runtime errors.
