@@ -28,7 +28,7 @@ Log verbosity is controlled separately by the standard `RUST_LOG` environment va
 
 ### Configuration file example
 
-Place `megaphone.toml` in the broker's working directory (or mount it into `/app/megaphone.toml` in the container):
+Save this example as `megaphone.toml` in the broker's working directory.
 
 ```toml
 address = "0.0.0.0:3000"
@@ -41,9 +41,19 @@ allow_consumer_write = false
 [agent.virtual]
 main = "MASTER"
 
-[webhooks.cleanup]
-hook = "on-channel-deleted"
-endpoint = "https://backend.internal/megaphone/channels-deleted"
+# Optional. Replace the URL before enabling this webhook.
+# [webhooks.cleanup]
+# hook = "on-channel-deleted"
+# endpoint = "https://backend.internal/megaphone/channels-deleted"
+```
+
+With Docker, use a separate working directory. The image contains an executable named `/app/megaphone`, which can prevent the configuration loader from finding `/app/megaphone.toml`. Run this command from the directory containing the file.
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 \
+  --workdir /config \
+  -v "$PWD/megaphone.toml:/config/megaphone.toml:ro" \
+  dghila/megaphone:0.11.4
 ```
 
 - **`agent.virtual`**: Registers one or more named virtual agents, each with mode `"MASTER"` (accepts new channels after warmup) or `"REPLICA"` (receives piped channels over gRPC). Setting `agent = "main"` or `MEGAPHONE_AGENT=main` is shorthand for a single `MASTER` agent.
