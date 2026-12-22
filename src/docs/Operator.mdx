@@ -45,7 +45,7 @@ metadata:
   namespace: default
 spec:
   replicas: 2
-  image: dghila/megaphone:0.11.4
+  image: dghila/megaphone:0.11.5
   virtualAgentsPerNode: 3
   resources:
     limits:
@@ -59,7 +59,7 @@ spec:
 | Field | Description |
 | --- | --- |
 | `replicas` | The number of broker pods. |
-| `image` | The broker image. The operator runs `/app/megactl` inside it via `pods/exec`. Pin a broker version you have tested with the operator (such as `dghila/megaphone:0.11.4`). |
+| `image` | The broker image. The operator runs `/app/megactl` inside it via `pods/exec`. Pin a broker version you have tested with the operator (such as `dghila/megaphone:0.11.5`). |
 | `virtualAgentsPerNode` | The number of virtual agents each pod starts with. Must be at least `1`. |
 | `resources` | Optional CPU and memory requests and limits for the broker container. |
 

@@ -71,7 +71,7 @@ const jobProgressFactory = async (currentReuseId?: string) => {
 
 #### 3. Subscribe to the Stream
 
-`newUnboundedStream<T>` returns an RxJS `Observable<Chunk<T>>`, where each chunk has the shape `{ sid: string; eid: string; ts: string; body: T }`:
+Awaiting `newUnboundedStream<T>` gives you an RxJS `Observable<Chunk<T>>`, where each chunk has the shape `{ sid: string; eid: string; ts: string; body: T }`:
 
 ```typescript
 const stream$ = await poller.newUnboundedStream<ProgressUpdate>(jobProgressFactory);
@@ -89,6 +89,36 @@ const subscription = stream$.subscribe({
 ```
 
 Unsubscribing the last active listener aborts the in-flight `fetch` request cleanly. Failing to unsubscribe on component unmount (for example in React effects) can leave an old poll running and trigger `409 BUSY` on the next mount.
+
+### Typed events and failures
+
+Starting with `megaphone-client` 0.11.2, import `Chunk<T>` for event handlers and use `MegaphoneError` to distinguish a broker response from a network or parsing error.
+
+```typescript
+import { MegaphoneError, type Chunk } from 'megaphone-client';
+
+function showProgress({ body }: Chunk<ProgressUpdate>) {
+    console.log(body.percent);
+}
+
+function handleFailure(error: unknown) {
+    if (error instanceof MegaphoneError && error.code === 'HTTP' && error.status === 404) {
+        console.warn('Channel unavailable. Request a new channel and reload the job.');
+        return;
+    }
+    console.error(error);
+}
+```
+
+Pass these handlers to `stream$.subscribe({ next: showProgress, error: handleFailure })` in place of the previous subscription. The generic parameter describes the expected payload. Validate data at the application boundary if your producer can send a different shape.
+
+| Code | Recovery |
+| --- | --- |
+| `HTTP` | Check `status` and the [HTTP API](#api-endpoints). The SDK has already retried transient failures. |
+| `CHANNEL_CONFLICT` | Use a separate poller for a different consumer address. |
+| `CHANNEL_CHANGED` | Repeat the handshake because the original reader is no longer active. |
+| `MISSING_CHANNEL` | Return a channel address when creating the first subscription. |
+| `EMPTY_RESPONSE` | Check that the read endpoint and proxy return a streaming response body. |
 
 ### Recover from a failed read
 

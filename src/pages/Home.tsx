@@ -21,7 +21,7 @@ const packages = [
   {
     name: 'Broker', pkg: 'megaphone-broker', registry: 'crates.io', url: 'https://crates.io/crates/megaphone-broker',
     description: 'Self-hosted HTTP broker for streaming backend events to clients over short-lived channels.',
-    install: 'docker pull dghila/megaphone:0.11.4', guide: docsPage('quickstart'), source: github, license: 'AGPL-3.0-only',
+    install: 'docker pull dghila/megaphone:0.11.5', guide: docsPage('quickstart'), source: github, license: 'AGPL-3.0-only',
   },
   {
     name: 'JavaScript SDK', pkg: 'megaphone-client', registry: 'npm', url: 'https://www.npmjs.com/package/megaphone-client',

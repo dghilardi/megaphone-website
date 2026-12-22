@@ -50,11 +50,11 @@ Long-running model generations can stream tokens or structured chunks to the UI 
 
 In a multi-user room, every connected participant owns a separate channel, and the backend broadcasts each new message to every channel in the room with [`POST /write-batch`](#write-batch):
 
-- **Join:** The client posts to your backend (`POST /room/:room`). The backend calls `POST /create`, stores `{ consumerAddress, producerAddress, agentName }` in the room's member list, and returns the consumer address and agent name. The demo calls the address `channelUuid`.
+- **Join:** The client posts to your backend (`POST /room/:room`). The backend calls `POST /create`, stores the addresses in the room’s member list, and gives each tab its own read address (`channelUuid`) and public `participantId`. Only the participant ID appears in messages to peers.
 - **Broadcast:** When someone posts a message, the backend groups the room's `producerAddress` values by agent prefix (`agentName`) and sends one `POST /write-batch` per broker.
 - **Cleanup:** Read the `failures` array from each batch response and remove expired or unroutable channels from the room list.
 
-The official [**megaphone-demo**](https://github.com/dghilardi/megaphone-demo) repository implements this complete stack with Megaphone `0.11.4`, a Deno backend, a React frontend using `megaphone-client`, and an Nginx reverse proxy with buffering disabled.
+The official [**megaphone-demo**](https://github.com/dghilardi/megaphone-demo) repository implements this complete stack with Megaphone `0.11.5`, a Deno backend, a React frontend using `megaphone-client`, and an Nginx reverse proxy with buffering disabled.
 
 #### Run the chat demo locally
 

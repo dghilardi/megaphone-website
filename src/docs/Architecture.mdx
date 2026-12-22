@@ -66,7 +66,7 @@ spec:
     spec:
       containers:
         - name: megaphone
-          image: dghila/megaphone:0.11.4
+          image: dghila/megaphone:0.11.5
           ports:
             - containerPort: 3000
           env:
@@ -128,5 +128,5 @@ Use this as a routing example behind your application gateway. It omits TLS and 
 - **Access:** Terminate TLS at your gateway. Authenticate the channel handshake in your application and authorize who receives the consumer address. Allow browser traffic only to the `/read/` path it needs. Keep `/create`, `/write`, `/write-batch`, `/channelsExists`, `/metrics`, the gRPC sync port (`3001`), and the management Unix socket (`/run/megaphone.sock`) internal only. Set `MEGAPHONE_ALLOW_CONSUMER_WRITE=false` for read-only clients and avoid logging full channel addresses at the proxy.
 - **Browser origins:** Prefer a same-origin route to the read endpoint. Megaphone does not emit CORS headers; if the broker URL is cross-origin, configure the gateway to allow the exact frontend origins and handle any required preflight requests. [CORS reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
 - **Streaming:** Turn off response buffering, caching, and compression on the read path. Set idle/read timeouts on every hop above `MEGAPHONE_POLL_DURATION_MILLIS` (default `20000` ms) so an idle poll can finish normally. Verify that an event reaches the browser before the poll closes—see [Troubleshooting](#troubleshooting) for a quick `curl -fsSN` check. [Nginx proxy reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering)
-- **Restarts:** With independent brokers, stopping an instance loses its in-memory channels and buffered events. Drain new channel creation before maintenance where possible. Have clients recover through your [handshake](#integration) and reload application state when their old channel is gone. Pin the broker image to a tested tag or digest (such as `dghila/megaphone:0.11.4`).
+- **Restarts:** With independent brokers, stopping an instance loses its in-memory channels and buffered events. Drain new channel creation before maintenance where possible. Have clients recover through your [handshake](#integration) and reload application state when their old channel is gone. Pin the broker image to a tested tag or digest (such as `dghila/megaphone:0.11.5`).
 - **Monitoring:** Scrape `/metrics` from each instance without exposing it to browsers. Watch `megaphone_messages_lost`, `megaphone_messages_unroutable`, `megaphone_consumer_address_writes`, and write timeouts in your gateway or application logs. See [Configuration](#configuration) for the full list of broker metrics and settings.
